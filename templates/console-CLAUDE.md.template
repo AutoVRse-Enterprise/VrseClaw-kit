@@ -1,0 +1,126 @@
+# VRseClaw — VRseBot Console
+
+Next.js 15 App Router + TypeScript + WebSocket + SQLite. Local webapp that runs Claude Code sessions via `@anthropic-ai/claude-agent-sdk` (Pro plan OAuth, zero API cost), streaming real-time VRse module build progress to the browser.
+
+## VRseClaw Ecosystem Map
+
+These are the projects that make up VRseClaw. **Read their CLAUDE.md before answering questions about them** — don't guess from memory.
+
+| Path | What | When to read |
+|------|------|-------------|
+| `{{CONSOLE_HOME}}/` | This project — build console webapp (Next.js + WS + SDK) | Console UI, build orchestration, SDK integration, DB |
+| `C:/VrseBot/` | Unity VR training project + MCP plugin | MCP tool rules, Story JSON format, object conversion, scene setup, storyboards |
+| `C:/AZ-AFT/az-aft-vrse-builder/` | AZ-AFT Unity project (client deployment) | AZ-AFT-specific storyboards, spatial tools, client config |
+| `{{SKILLS_HOME}}/` | Claude skills (8 SKILL.md files + catalogs) | Pipeline steps, storyboard interpretation, scene setup, Story JSON authoring |
+
+### Quick lookup — where to find answers
+
+| Question about... | Read this |
+|-------------------|-----------|
+| MCP tool gotchas, `execute_menu_item`, `set_transform` | `C:/VrseBot/CLAUDE.md` → "MCP Tool Rules" |
+| Story JSON format, field names, `onRight`/`onWrong` | `C:/VrseBot/CLAUDE.md` → "Story JSON Format" |
+| Object conversion (grabbable, pivot, embedded) | `C:/VrseBot/CLAUDE.md` → "Object Conversion Rules" |
+| Spatial placement tools (6 custom MCP tools) | `C:/AZ-AFT/az-aft-vrse-builder/CLAUDE.md` → "Spatial Placement Tools" |
+| Full build pipeline (9 stages, end-to-end) | `{{SKILLS_HOME}}/vrse-module-pipeline/SKILL.md` |
+| Storyboard → YAML conversion | `{{SKILLS_HOME}}/interpreting-storyboard-specs/SKILL.md` |
+| Scene setup (hierarchy, templates, prefabs) | `{{SKILLS_HOME}}/setting-up-vrse-scenes/SKILL.md` |
+| Story JSON authoring (moments, triggers, actions) | `{{SKILLS_HOME}}/creating-vrse-story-json/SKILL.md` |
+| Building blocks, object recipes | `{{SKILLS_HOME}}/setting-up-vrse-scenes/building-blocks-catalog.md` |
+| Action/trigger catalogs for Story JSON | `{{SKILLS_HOME}}/creating-vrse-story-json/action-catalog.md` and `trigger-catalog.md` |
+| Storyboard LXD syntax | `{{SKILLS_HOME}}/interpreting-storyboard-specs/lxd-syntax-map.md` |
+| TempVRseConverter.cs helpers | `C:/VrseBot/Assets/Editor/TempVRseConverter.cs` |
+| Unity template scene | `C:/VrseBot/Assets/VRseBuilder/_Core/Runtime/Scenes/TemplateScene/` |
+| Story JSON schema (C# source of truth) | `C:/VrseBot/Assets/VRseBuilder/_Core/Runtime/Scripts/Framework/Story/JsonClasses.cs` |
+| MCP server source (unity-mcp-pro) | Path from `UNITY_MCP_SERVER_PATH` in `.env.local` |
+
+## Commands
+
+```bash
+npm run dev          # Starts Next.js (:3000) + WS+HTTP server (:3001/:3099) via concurrently
+npm run build        # Production build (standalone output)
+npx kill-port 3000 3001 3099  # Kill leftover processes before restart
+```
+
+## Architecture
+
+Two processes share one `BuildManager` singleton:
+
+```
+Browser ──HTTP──▶ Next.js (:3000) ──proxy──▶ Internal API (:3099)
+Browser ──WS────▶ WebSocket Server (:3001)        │
+                                            BuildManager (shared in-memory)
+                                                   │
+                                            Claude Agent SDK ──MCP──▶ Unity
+```
+
+- **Next.js API routes are stateless proxies.** All real logic lives in `server/`. Never put build orchestration in `app/api/`.
+- **Internal API (:3099)** exists because Next.js serverless functions cannot share in-memory state. The WS server and HTTP API run in the same Node process so they share the `BuildManager` singleton.
+- **One build runs at a time.** Unity MCP is single-threaded. Builds queue serially.
+
+## Key Directories
+
+- `server/` — Backend: WS server, HTTP API, BuildManager, stage parser, git-diff capture, DB
+- `app/` — Next.js pages + API route proxies
+- `components/` — React client components
+- `lib/` — Shared types, custom hooks
+- `data/` — SQLite DB (auto-created at runtime, gitignored)
+
+## 9-Stage Pipeline
+
+```
+preflight → parse-spec → scene-setup → conversion → placement → id-harvest → story-json → validation → save
+```
+
+Stage inference uses 3-tier heuristics (weight 3 > 2 > 1). Stages never regress — once advanced, they only move forward.
+
+## Database
+
+SQLite via `@libsql/client` (WebAssembly, zero native compilation). Do NOT use `better-sqlite3` — it requires VS Build Tools which are not installed.
+
+Schema: `server/db/schema.ts`. Migrations: additive ALTER TABLE in `server/db/index.ts` (try/catch wrapped). Never modify existing CREATE TABLE statements.
+
+## WebSocket Protocol
+
+- Client connects: `ws://localhost:3001?buildId=<id>`
+- Server sends `connected` → `replay` (full event buffer) → streaming `event` messages
+- Replay buffer capped at 2000 events per build
+- Message types: `connected`, `replay`, `event`, `stage_update`, `build_complete`, `build_cancelled`, `queue_position`, `queue_depth_update`, `stats_update`
+
+## SDK Message Parsing
+
+The Claude Agent SDK wraps content in `message.message.content`, NOT `message.content`. The outer `message` is `SDKAssistantMessage`, the inner `.message` is `BetaMessage`.
+
+```typescript
+// CORRECT
+const betaMsg = message.message ?? message;
+const content = betaMsg.content;
+
+// WRONG — will be undefined
+const content = message.content;
+```
+
+Token usage: accumulate from each `assistant` message's `betaMsg.usage` (per-turn), then overwrite with `result.usage` (cumulative totals) on completion. Live totals via `stats_update` WS messages. Final totals persisted to DB (`input_tokens`, `output_tokens`, `cache_read_tokens`, `num_turns`).
+
+## SDK Integration Details
+
+- `settingSources: ['project', 'user']` loads CLAUDE.md and `.claude/skills/` from the VrseBot cwd, plus user-level skills from `~/.claude/skills/`.
+- The project `.claude/skills/` is a directory junction to `~/.claude/skills/` for SDK access. If builds ignore MCP tools or skip pipeline steps, check: `ls {VRSEBOT_CWD}/.claude/skills/`.
+- The SDK does NOT auto-read `.mcp.json`. MCP servers must be passed explicitly via `mcpServers` option. Server path comes from `UNITY_MCP_SERVER_PATH` env var in `.env.local`.
+- `VRSEBOT_CWD` env var in `.env.local` sets the working directory for SDK sessions.
+
+## Adding New Features
+
+1. **New WS message type**: Define in `lib/types.ts` → add to `WsInboundMessage` union → handle in `use-build-stream.ts` → broadcast from `build-manager.ts`
+2. **New API endpoint**: Create proxy route in `app/api/` → add handler in `server/http-api.ts`
+3. **New DB column**: Add to `server/db/schema.ts` → add ALTER TABLE migration in `server/db/index.ts` → add to relevant types in `lib/types.ts`
+4. **New build stage**: Add to `STAGES` array in `server/stage-parser.ts` → add inference rules → update `pipeline-progress.tsx`
+
+## Do NOT
+
+- Use `better-sqlite3` (native compilation fails without VS Build Tools)
+- Put build orchestration logic in Next.js API routes (use `server/` instead)
+- Batch `refresh_asset_db` with `attach_script` (must be sequential)
+- Regress stage map (stages only advance forward)
+- Commit `.env.local` or `data/` directory
+- Hardcode the MCP server path — always read from `UNITY_MCP_SERVER_PATH` env var
+- Duplicate MCP/Unity/Story JSON rules here — read `C:/VrseBot/CLAUDE.md` instead

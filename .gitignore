@@ -1,0 +1,30 @@
+# User-machine state created by setup.js (backups of overwritten files)
+**/.pre-vrse-install.bak
+**/*.pre-vrse-install.bak
+
+# Console regenerables — extract-templates.js already filters these,
+# but listed here as defense-in-depth in case someone edits the console source.
+console/node_modules/
+console/.next/
+console/data/
+console/.env.local
+console/tsconfig.tsbuildinfo
+console/build-log-*
+
+# MCP server regenerables
+unity-mcp-pro/server/node_modules/
+
+# OS junk
+.DS_Store
+Thumbs.db
+*.log
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# Test sandbox folders accidentally created inside the repo
+sandbox/
+test-output/

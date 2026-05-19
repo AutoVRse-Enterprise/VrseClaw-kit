@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=600,height=600,initial-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <title>VRseClaw — Glasses</title>
+
+  <!-- Brand fonts (same set used by the desktop console in app/layout.tsx) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=swap" rel="stylesheet">
+
+  <link rel="manifest" href="/glasses/manifest.json">
+  <link rel="icon" type="image/png" sizes="96x96" href="/glasses/icon-96.png">
+  <link rel="stylesheet" href="/glasses/glasses.css">
+</head>
+<body>
+  <!-- Top chrome: breadcrumb dots + brand wordmark + LAST BUILD tag -->
+  <header id="chrome-top">
+    <div id="breadcrumb" aria-label="screen indicator">
+      <span class="dot" data-i="0"></span>
+      <span class="dot" data-i="1"></span>
+      <span class="dot" data-i="2"></span>
+      <span class="dot" data-i="3"></span>
+    </div>
+    <div id="brand-row">
+      <span id="brand-name">VRseClaw</span>
+      <span id="module-name">—</span>
+    </div>
+    <div id="mode-tag" hidden>LAST BUILD</div>
+  </header>
+
+  <!-- Carousel: 4 screens slide horizontally -->
+  <main id="carousel">
+    <section class="screen" data-screen="0" data-name="NOW">
+      <div class="now-stage-row">
+        <span class="now-stage-num" id="now-stage-num">—/9</span>
+        <span class="now-status-pill" id="now-status">idle</span>
+      </div>
+      <div class="now-stage-name" id="now-stage-name">Awaiting build</div>
+      <div class="now-elapsed" id="now-elapsed">00:00</div>
+      <div class="now-tokens">
+        <div class="tok-block"><span class="tok-label">IN</span><span class="tok-value" id="tok-in">0</span></div>
+        <div class="tok-block"><span class="tok-label">OUT</span><span class="tok-value" id="tok-out">0</span></div>
+        <div class="tok-block"><span class="tok-label">TURNS</span><span class="tok-value" id="tok-turns">0</span></div>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="1" data-name="PIPELINE">
+      <h2 class="screen-title">Pipeline Infrastructure</h2>
+      <ol id="pipeline-list">
+        <!-- Stages injected by JS -->
+      </ol>
+    </section>
+
+    <section class="screen" data-screen="2" data-name="ACTIVITY">
+      <div id="activity-header">
+        <div class="activity-header-left">
+          <span class="material-symbols-outlined activity-header-icon filled">deployed_code</span>
+          <span class="screen-title">Visual Activity</span>
+          <span id="activity-count" class="activity-count"></span>
+        </div>
+        <span id="activity-live" hidden>
+          <span class="streaming-dot"></span>
+          Live
+        </span>
+      </div>
+      <ol id="activity-list" class="scroll-pane">
+        <li class="empty-row">Waiting for activity…</li>
+      </ol>
+    </section>
+
+    <section class="screen" data-screen="3" data-name="LOG">
+      <!-- Terminal chrome — mirrors components/live-log.tsx -->
+      <div id="log-chrome">
+        <div id="log-chrome-left">
+          <span class="material-symbols-outlined log-chrome-icon">terminal</span>
+          <span id="log-chrome-title">Internal Neural Stream</span>
+          <span id="log-count" class="activity-count"></span>
+          <span id="log-streaming" hidden>
+            <span class="streaming-dot"></span>
+            Streaming
+          </span>
+        </div>
+        <div id="log-chrome-lights" aria-hidden="true">
+          <span class="light light-red"></span>
+          <span class="light light-amber"></span>
+          <span class="light light-emerald"></span>
+        </div>
+      </div>
+      <ol id="log-list" class="scroll-pane log-mono">
+        <li class="empty-row">No log entries.</li>
+      </ol>
+    </section>
+  </main>
+
+  <!-- Bottom chrome: ← prev · SCREEN · next → -->
+  <footer id="chrome-bottom">
+    <span class="hint">&larr; prev</span>
+    <span id="screen-label">NOW</span>
+    <span class="hint">next &rarr;</span>
+  </footer>
+
+  <!-- Connection state indicator (top-right corner) -->
+  <div id="conn-dot" class="conn-disconnected" title="WS state"></div>
+
+  <script src="/glasses/glasses.js"></script>
+</body>
+</html>

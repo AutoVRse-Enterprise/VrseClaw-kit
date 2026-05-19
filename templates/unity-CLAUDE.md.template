@@ -1,0 +1,180 @@
+# Philips BGS VRse Builder — Unity VR Training Module Builder
+
+Unity project for building VRse interactive VR training modules. You interact with Unity via MCP tools (unity-mcp-pro server). Skills in `~/.claude/skills/` provide the full pipeline — read them before starting.
+
+## Environment
+
+- Platform: Windows 11, Unity project at `{{UNITY_PROJECT}}`
+- MCP server: `unity-mcp-pro` (configured in `.mcp.json`)
+- Template scene: `Assets/VRseBuilder/_Core/Runtime/Scenes/TemplateScene/VrseBuilderTemplateScene.unity`
+- Helper scripts:
+  - `Assets/Editor/VRseBatchSetup.cs` — **PRIMARY** data-driven batch executor. Reads `Assets/Editor/batch_tasks.json` and runs object setup via `VRseBatch/Run Batch Tasks`. Use for all new builds.
+  - `Assets/Editor/TempVRseConverter.cs` — generic helpers (scene loading, art-scene scan, GOQ ID logging, PP transform sync). Below the `// === GENERATED MENU ITEMS BELOW ===` marker is reserved for legacy/manual debug menu items only — NEW BUILDS should not append here.
+- Story JSON schema: verified against `Assets/VRseBuilder/_Core/Runtime/Scripts/Framework/Story/JsonClasses.cs`
+- Storyboards: `Assets/Storyboards/*.md`
+
+## Skills (auto-loaded from .claude/skills/)
+
+- **vrse-module-pipeline** — MASTER skill for full module builds. Use for any "build module" or storyboard prompt.
+- **interpreting-storyboard-specs** — Converts storyboard .md → YAML spec → hands off to pipeline.
+- **setting-up-vrse-scenes** — Scene setup only (targeted/debug, NOT full builds).
+- **creating-vrse-story-json** — Story JSON only (targeted/debug, NOT full builds).
+- **validating-vrse-modules** — Validation only.
+- **writing-vrse-module-specs** — YAML spec authoring only.
+
+IMPORTANT: For full module builds, ALWAYS use `vrse-module-pipeline`. Do NOT load helper skills during full builds.
+IMPORTANT: The `vrse-module-pipeline` skill is loaded from `.claude/skills/` via `settingSources`. If the pipeline steps are NOT in your context, read `.claude/skills/vrse-module-pipeline/SKILL.md` before starting. Never proceed with a build without verifying the pipeline steps are available.
+
+## MCP Tool Rules (CRITICAL)
+
+These workarounds are MANDATORY. Ignoring them causes silent failures.
+
+### NEVER use `execute_editor_script`
+Windows path-too-long error. ALWAYS use `execute_menu_item` instead. All VRse conversion helpers are exposed as menu items in `TempVRseConverter.cs`.
+
+### `add_gameobject` with `type: primitive` creates NO mesh
+MUST use `execute_menu_item("GameObject/3D Object/Cube")` to get actual geometry.
+
+### `set_transform` takes STRINGS not arrays
+```
+CORRECT: { "position": "1,2,3", "rotation": "0,90,0", "scale": "1,1,1" }
+WRONG:   { "position": [1,2,3] }
+```
+
+### `move_gameobject` fails with spaces in parent paths
+Use TempVRseConverter.cs menu items for reparenting instead.
+
+### `refresh_asset_db` then `attach_script` MUST be sequential
+NEVER batch these. Domain reload needs time. Run `refresh_asset_db`, wait for result, THEN `attach_script`.
+
+### `get_hierarchy` is too large for validation (2MB+, truncates)
+Use `get_components(path)` on specific objects instead. Or use `find_gameobjects` for targeted lookups.
+
+### Write TempVRseConverter.cs BEFORE opening scene
+Adding C# files while a scene is open triggers domain reload + MCP reconnect. Write all C# changes first, then `refresh_asset_db`, then `open_scene`.
+
+## Story JSON Format (CRITICAL)
+
+Verified against `JsonClasses.cs`. Wrong field names cause silent data loss.
+
+- Chapter and Moment use `"name"` — NEVER `"chapterName"` or `"momentName"`
+- `onRight`: `{ "mode": "InOrder", "triggerActionSets": [...] }` — mode at TOP level
+- `onWrong`: bare `TriggerActionSet[]` array — NOT wrapped in `{ "triggerActionSets": [] }`
+- `defaults`: string field (JSON-encoded), e.g., `"{\"firstWarningTimer\":30}"`
+- Node `Data` field: JSON string, e.g., `"{\"text\":\"Hello\",\"waitForCompletion\":true}"`
+
+## Object Conversion Rules
+
+### Primary path: data-driven `batch_tasks.json`
+All per-module object setup goes through `Assets/Editor/batch_tasks.json` consumed by `VRseBatch/Run Batch Tasks`. Task types (defined in `VRseBatchSetup.cs`):
+
+| Task | Purpose |
+|---|---|
+| `setup_grabbable` | Duplicate from art + convert to grabbable. Auto preserves source world transform. Auto sets `enableOnStart = false`. Optional `anchor` field. |
+| `setup_touchable` | Duplicate from art + convert to touchable. Optional `anchor` field. |
+| `create_placepoint` | Placeholder + convert + GOQ + auto `enableOnStart = false`. Auto-resolves `<name>_PP` art marker; falls back to `position` field. |
+| `create_spawn_point` | Empty GO under spawn-points root. Resolution: explicit `anchor` → marker matching `name` → name-prefix match → fail. |
+| `duplicate` | Clone art mesh + GOQ (no conversion) for static props. |
+| `create_container` / `add_goq` / `reparent` / `rename` / `set_transform` / `sync_anchor` | Utilities. |
+
+### Pivot objects (MetaXRPivotRotateLimiter)
+Use `setup_grabbable` task + post-batch `add_component` MCP call to attach `MetaXRPivotRotateLimiter`. The batch executor doesn't add the limiter automatically. **Never** use the `duplicate` task for pivots — it produces a raw mesh without the grabbable stack.
+
+### enableOnStart
+`VRseBatchSetup`'s `setup_grabbable` and `create_placepoint` tasks automatically force `enableOnStart = false` on the wrapper component (via `SetEnableOnStartFalse`). Objects appear only via Story JSON `Objects.Spawn`. Do NOT manually set `enableOnStart = true` in the editor — runtime spawn-control depends on it being false. **Note:** the legacy `DuplicateAndSetupGrabbable` / `DuplicateAndSetupTouchable` helpers in `TempVRseConverter.cs` do NOT set this flag — another reason to prefer the batch flow.
+
+### Embedded objects (child of a converted parent)
+Do NOT create a separate `setup_grabbable` task — the child already exists inside the converted parent. Append an `add_goq` task with `name` = full path under the parent (e.g. `LockoutCover/Mesh/LockoutCover_Mesh`). The `add_goq` task must come AFTER the parent's `setup_grabbable` task in the JSON.
+
+### Shared objects (used in 2+ chapters)
+Place under `QueryObjects` directly or in a `Common` group. Use individual `Objects.Spawn`/`Objects.Despawn` actions in Story JSON — never group-spawn via a chapter container.
+
+## System Object Names (exact case matters)
+
+- Timer: `CountDownTimer` (capital D)
+- SFX: `SFXPlayer` (all-caps SFX)
+- VO: `VOPlayer`
+- Haptics: `Haptics`
+
+IMPORTANT: Always run `find_gameobjects` to verify exact names before writing Story JSON. Names may differ per scene.
+
+## ID Harvesting
+
+- Always `save_scene` TWICE before reading GameObjectQuery IDs
+- Use `execute_menu_item("VRseTemp/Log Module GOQ IDs")` to dump IDs
+- Read `Assets/Editor/LastGOQIds.json` for the ID map
+- If any ID is -1: save scene again and retry (max 2 retries, then HALT)
+
+## Cold-Start Contract
+
+**Every build is a fresh iteration by default.** This is a measurement/methodology contract: cold-start build time is the only honest measure of framework efficiency. A build that "works fast the second time" tells us nothing — it could be coasting on stale state.
+
+### What pre-build clears (orchestrator: `{{CONSOLE_HOME}}\server\build-manager.ts`)
+
+On every build with `story_json_mode: new` (or unset), pre-build wipes these surfaces before launching the Claude session:
+- `Assets/Editor/LastGOQIds.json` → `[]`
+- `Assets/Editor/batch_tasks.json` → `{"tasks": []}`
+- `Assets/Editor/art_summary.json` → deleted (regenerated by `VRseTemp/00 List Art Scene Objects`)
+- `Assets/Editor/ArtSceneObjects.txt` → deleted
+- The output Story JSON (e.g. `BGS Training_TrainingStory.json`) → truncated to empty shell `{"name":"","formatVersion":2.0,"chapters":[],"defaults":""}`
+- All `.bak.*` files in the Story JSON directory → deleted
+
+You'll see one log line at session start: `[Pre-build] Cold-start cleanup: <list of cleared files>`.
+
+### What the pipeline clears (Step 2 of `vrse-module-pipeline`)
+
+The first task in `batch_tasks.json` MUST be `{"type": "clear_module_objects"}`. This wipes module-built objects (Grabbables, Touchables, Placepoints, Props, spawn-points root) from the dev scene. System objects (`#h2 Vrse System`, `#h2 Default Query objects`, etc.) are preserved.
+
+### Resume / opt-out
+
+To skip the cleanup (legitimate cases — debugging one moment, appending a chapter), set in storyboard frontmatter:
+```yaml
+story_json_mode: append
+```
+You'll see `[Pre-build] Cold-start cleanup SKIPPED (story_json_mode: append) — using existing state`. Existing IDs and dev-scene state are preserved.
+
+### Cold-start KPI
+
+**Target: ≤12 min total build time, p95 across 5 consecutive cold runs of the same module.** If the variance is wider than ±2 min, framework brittleness is hiding somewhere — investigate the highest-variance stage before declaring stable.
+
+### Resume detection is NOT heuristic
+
+The pipeline does NOT inspect the dev scene to "guess" whether it's a resume. The only valid resume signal is `story_json_mode: append` in storyboard frontmatter. Stale objects in the scene from cancelled prior builds will be wiped by `clear_module_objects` on the next fresh build — they never trigger false-positive resume mode.
+
+## Verification Sequence (after build)
+
+1. `save_scene` (twice)
+2. `find_gameobjects` — verify all expected objects exist
+3. `get_components` on 2-3 key objects — verify GOQ + correct interactable components
+4. Read Story JSON file — verify `chapters[].moments[]` structure
+5. Check every `Spawn` has matching `Despawn` for shared objects
+6. `get_compilation_errors` — ensure zero errors
+
+## Spatial Placement Tools (Custom MCP — 6 tools)
+
+Added to unity-mcp-pro for auto-placing interactables based on scene geometry:
+
+| Tool | Purpose |
+|------|---------|
+| `spatial_analyze_scene` | Full scene scan — bounds, surfaces, classification, children |
+| `spatial_get_bounds` | Targeted AABB + 6 face centers for one object |
+| `spatial_raycast` | Enhanced raycast with auto temp MeshCollider support |
+| `spatial_find_surface` | Find surface point on target from a direction |
+| `spatial_check_placement` | Validate placement (surface, overlap, floor penetration) |
+| `spatial_probe_surfaces` | Discover internal surfaces (shelves, racks, compartments) via multi-level sweep |
+
+**Used in pipeline Step 4.5 as a LAST-RESORT FALLBACK ONLY.** Most builds never reach this step — the batch executor's 3-tier resolution (explicit anchor → source world transform → name-prefix match) handles placement for typical modules. Spatial tools fire only when no source / marker / prefix-match exists for an object.
+
+**Source files:** `Packages/unity-mcp-pro-plugin/Editor/Commands/SpatialCommands.cs` (C#), `server/src/tools/spatial-tools.ts` (Node.js)
+
+## Do NOT
+
+- Run `execute_editor_script` (broken on Windows)
+- Batch `refresh_asset_db` with any other tool call
+- Use `get_hierarchy` to validate (too large, truncates)
+- Substitute a placeholder cube for missing `source_object` — HALT instead
+- Assume system object names — always verify with `find_gameobjects`
+- Rewrite TempVRseConverter.cs helpers above the `// === GENERATED MENU ITEMS BELOW ===` marker
+- Append per-object `[MenuItem]` entries to TempVRseConverter.cs for new builds — use `batch_tasks.json` instead
+- Skip verifying `vrse-module-pipeline` skill is loaded before a full build
+- Skip the marker-contract validation in Step 0 — required `_SP` markers must HALT the build, not silently fall back

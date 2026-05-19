@@ -1,0 +1,193 @@
+# Complex Module Spec Example: Surgical Procedure with Custom Scripts
+
+Multi-chapter, forceps mechanic, MCQ checkpoint, custom scriptable trigger, and evaluation.
+
+```yaml
+module:
+  name: "Suture Placement Procedure"
+  project: "MedicalTraining"
+  scene_template: "SurgicalLabScene"
+
+objects:
+  - name: "Forceps"
+    type: forceps                       # uses BuildingBlock prefab
+    position: [0.3, 1.0, 1.0]
+
+  - name: "SutureNeedle"
+    type: grabbable
+    position: [0.5, 1.0, 1.2]
+    properties:
+      hand_type: "Right"
+
+  - name: "SuturePlacePoint"
+    type: placepoint
+    position: [0.0, 1.0, 1.5]
+    properties:
+      allowed_grabbables: ["SutureNeedle"]
+
+  - name: "WoundSite"
+    type: touchable
+    position: [0.0, 1.0, 1.6]
+
+  - name: "MCQ_Panel"                  # for MCQ trigger
+    type: simple
+    position: [0.0, 1.4, 1.0]
+
+  - name: "SutureCompleteDetector"     # custom trigger target
+    type: simple
+    position: [0.0, 1.0, 1.5]
+
+custom_scripts:
+  - name: "SutureValidationTrigger"
+    type: trigger
+    target: "SutureCompleteDetector"
+    description: "Checks that 3 sutures are placed correctly before proceeding. Exposes IInvokeTrigger that waits until a counter reaches 3."
+
+  - name: "WoundHealingAction"
+    type: action
+    target: "WoundSite"
+    description: "Plays a custom wound-healing particle effect and disables wound renderer when invoked."
+
+story:
+  chapters:
+    - name: "Preparation"
+      moments:
+        - name: "Safety Check MCQ"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 1 - PREPARATION"
+              option: Spawn
+          on_start:
+            - voiceover: "Before beginning suturing, please answer the following safety question."
+            - action: MCQResponse
+              data:
+                questionIndex: 1
+                questionText: "What is the correct needle angle for suturing?"
+                optionsList:
+                  - "45 degrees"
+                  - "90 degrees"
+                  - "30 degrees"
+                correctOptionIndex: 0
+                showAnswerDuration: 3
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: MCQResponseTrigger
+                query: "MCQ_Panel"
+                then:
+                  - voiceover: "Correct! 45 degrees is the proper angle. Let's begin."
+          on_end:
+            - action: Objects
+              query: "CHAPTER 1 - PREPARATION"
+              option: Despawn
+              data:
+                waitForCompletion: true
+            - action: Objects
+              query: "CHAPTER 2 - SUTURING"
+              option: Spawn
+
+    - name: "Suturing"
+      moments:
+        - name: "Pick Up Forceps"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 2 - SUTURING"
+              option: Spawn
+          on_start:
+            - voiceover: "Pick up the forceps with your right hand."
+            - action: MetaLayerAction
+              query: "Forceps"
+              option: SetActive
+              data:
+                Outline: true
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: ForcepsTrigger
+                query: "Forceps"
+                option: Grab
+                data:
+                  placePointNameGO: "SuturePlacePoint"
+                  grabbableName: "SutureNeedle"
+                  clearAfterTrigger: false
+                then:
+                  - voiceover: "Good. Now pick up the suture needle with the forceps."
+                  - action: MetaLayerAction
+                    query: "Forceps"
+                    option: SetActive
+                    data:
+                      Outline: false
+                  - action: MetaLayerAction
+                    query: "SutureNeedle"
+                    option: SetActive
+                    data:
+                      Outline: true
+          warnings:
+            first: "Use the forceps tool on the tray to your right."
+            last: "Pick up the forceps to continue!"
+          on_end:
+            - action: Objects
+              query: "CHAPTER 2 - SUTURING"
+              option: Despawn
+              data:
+                waitForCompletion: true
+            - action: Objects
+              query: "CHAPTER 3 - COMPLETION"
+              option: Spawn
+
+        - name: "Place Suture"
+          on_awake: []
+          on_start:
+            - voiceover: "Place the suture needle in the wound site using the forceps."
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: ScriptableTrigger
+                query: "SutureCompleteDetector"
+                then:
+                  - voiceover: "Excellent technique! All sutures placed correctly."
+                  - action: ScriptableAction
+                    query: "WoundSite"
+          on_end:
+            - action: Objects
+              query: "CHAPTER 3 - COMPLETION"
+              option: Spawn
+
+    - name: "Completion"
+      moments:
+        - name: "Procedure Complete"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 3 - COMPLETION"
+              option: Spawn
+          on_start:
+            - voiceover: "Procedure complete. Excellent work!"
+            - action: ExperiencePanel
+              option: Show
+          on_right:
+            mode: Any
+            steps:
+              - trigger: UIButtonTrigger
+                query: "ConfirmButton"
+                option: OnClick
+                then:
+                  - action: StoryNavigation
+                    option: GoToMoment
+                    data:
+                      chapterIndex: 0
+                      momentIndex: 0
+          on_end:
+            - action: Objects
+              query: "CHAPTER 3 - COMPLETION"
+              option: Despawn
+```
+
+**Key patterns demonstrated:**
+- `MCQResponse` action paired with `MCQResponseTrigger`
+- `ForcepsTrigger` for surgical forceps mechanic
+- `ScriptableTrigger` — custom trigger discovered by reflection
+- `ScriptableAction` — custom action for wound healing visual
+- `ExperiencePanel` to show results
+- `StoryNavigation` to loop back to start
+- Three chapters with clean sequential transitions
+- `custom_scripts` section triggers AI to write C# files before building scene

@@ -1,0 +1,15 @@
+{
+  "name": "vrseclaw-kit",
+  "version": "1.0.0",
+  "description": "Distribution package for VRseClaw — installs skills, console, MCP server, and Unity editor helpers on a fresh machine.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "setup": "node setup.js",
+    "verify": "node verify.js",
+    "extract": "node tools/extract-templates.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

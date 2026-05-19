@@ -1,0 +1,127 @@
+# Medium Module Spec Example: Multi-Chapter Fire Extinguisher
+
+Two chapters, progressive steps, warnings, and wrong interaction responses.
+
+```yaml
+module:
+  name: "Fire Extinguisher Training"
+  project: "SafetyTraining"
+  scene_template: "BasicInteractionsSampleScene"
+
+objects:
+  - name: "FireExtinguisher"
+    type: grabbable
+    prefab: "Assets/Prefabs/FireExtinguisher.prefab"
+    position: [1.0, 0.8, 2.0]
+    properties:
+      hand_type: "Any"
+
+  - name: "FirePanel"
+    type: touchable
+    position: [0.0, 1.2, 3.0]
+
+  - name: "SafetyPin"
+    type: simple                        # just needs to be spawnable
+    position: [1.0, 0.9, 2.0]
+
+story:
+  chapters:
+    - name: "Pickup"
+      moments:
+        - name: "Pick Up Extinguisher"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 1 - PICKUP"
+              option: Spawn
+          on_start:
+            - voiceover: "There is a fire on the wall panel. Pick up the fire extinguisher."
+            - action: MetaLayerAction
+              query: "FireExtinguisher"
+              option: SetActive
+              data:
+                Outline: true
+                Highlighter: true
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "FireExtinguisher"
+                option: Grab
+                then:
+                  - voiceover: "Good. Now pull the safety pin."
+                  - action: MetaLayerAction
+                    query: "FireExtinguisher"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Highlighter: false
+          on_wrong:
+            - trigger: HandTouchTrigger
+              query: "FirePanel"
+              option: Touch
+              then:
+                - voiceover: "Do not touch the fire panel with your hands. Pick up the extinguisher first."
+                - action: ToastMessage
+                  data:
+                    message: "Use the extinguisher!"
+                    messageType: Wrong
+                    duration: 3.0
+          warnings:
+            first: "Hint: Pick up the red fire extinguisher to your right."
+            last: "Final warning! Grab the extinguisher before it's too late."
+          on_end:
+            - action: Objects
+              query: "CHAPTER 1 - PICKUP"
+              option: Despawn
+              data:
+                waitForCompletion: true
+            - action: Objects
+              query: "CHAPTER 2 - USE"
+              option: Spawn
+
+    - name: "Use"
+      moments:
+        - name: "Aim and Spray"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 2 - USE"
+              option: Spawn
+          on_start:
+            - voiceover: "Aim the extinguisher at the base of the fire and squeeze the handle."
+            - action: MetaLayerAction
+              query: "FirePanel"
+              option: SetActive
+              data:
+                Outline: true
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: CollisionAndUseTrigger
+                query: "FireExtinguisher"
+                option: StayAndUse
+                data:
+                  targetCollisionGameObject: "FirePanel"
+                  isTrigger: true
+                then:
+                  - voiceover: "Excellent! Fire extinguished. Training complete."
+                  - action: MetaLayerAction
+                    query: "FirePanel"
+                    option: SetActive
+                    data:
+                      Outline: false
+          warnings:
+            first: "Aim the nozzle at the base of the fire and squeeze."
+            last: "Squeeze the handle while pointing at the fire panel!"
+          on_end:
+            - action: Objects
+              query: "CHAPTER 2 - USE"
+              option: Despawn
+```
+
+**Key patterns demonstrated:**
+- Multi-chapter with chapter transition in `on_end` (Despawn old + Spawn new)
+- `on_wrong` for penalizing incorrect interactions
+- `ToastMessage` for wrong action feedback
+- `CollisionAndUseTrigger` for spray mechanic
+- `warnings` shorthand expands to `onFirstWarning` + `onLastWarning`
+- `waitForCompletion: true` on Despawn to ensure clean sequential transitions

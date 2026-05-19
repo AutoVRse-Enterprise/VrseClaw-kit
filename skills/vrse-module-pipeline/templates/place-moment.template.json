@@ -1,0 +1,33 @@
+{
+  "name": "{{MOMENT_NAME}}",
+  "momentIndex": {{MOMENT_INDEX}},
+  "studio": {"id": ""},
+  "defaults": "",
+  "onAwake": {"actions": []},
+  "onStart": {
+    "actions": [
+      {"Name":"VoiceOver","ID":-1,"Query":"","Option":"Play","Data":"{\"text\":\"{{VOICEOVER_TEXT}}\",\"waitForCompletion\":true}","Type":0},
+      {"Name":"MetaLayerAction","ID":-1,"Query":"{{PLACEPOINT_NAME}}","Option":"SetActive","Data":"{\"Outline\":true}","Type":0}
+    ]
+  },
+  "onRight": {
+    "mode": "InOrder",
+    "triggerActionSets": [
+      {
+        "trigger": {"Name":"PlacePointTrigger","ID":-1,"Query":"{{PLACEPOINT_NAME}}","Option":"Place","Data":"{\"grabbableName\":\"{{GRABBABLE_NAME_ID}}\",\"enableGrab\":true,\"createGhostMesh\":true,\"deleteGhostMeshOnPlace\":true}","Type":1},
+        "actions": [
+          {"Name":"VoiceOver","ID":-1,"Query":"","Option":"Play","Data":"{\"text\":\"{{RESPONSE_TEXT}}\",\"waitForCompletion\":true}","Type":0},
+          {"Name":"MetaLayerAction","ID":-1,"Query":"{{PLACEPOINT_NAME}}","Option":"SetActive","Data":"{\"Outline\":false}","Type":0}
+        ]
+      }
+    ]
+  },
+  "onWrong": [],
+  "onFirstWarning": {"actions": []},
+  "onLastWarning": {"actions": []},
+  "onEnd": {
+    "actions": [
+      {"Name":"Objects","ID":-1,"Query":"{{CHAPTER_CONTAINER}}","Option":"Despawn","Data":"{\"waitForCompletion\":true}","Type":0}
+    ]
+  }
+}

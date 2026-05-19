@@ -1,0 +1,13 @@
+{
+  "name": "VRseClaw — Glasses",
+  "short_name": "VRseClaw",
+  "description": "Live build status mirror for the VRseClaw pipeline. Read-only companion for Meta Ray-Ban Display.",
+  "start_url": "/glasses/index.html",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#cc97ff",
+  "icons": [
+    { "src": "/glasses/icon-96.png", "sizes": "96x96", "type": "image/png" }
+  ]
+}

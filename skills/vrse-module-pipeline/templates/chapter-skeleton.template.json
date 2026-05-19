@@ -1,0 +1,21 @@
+{
+  "name": "{{CHAPTER_NAME}}",
+  "chapterIndex": {{CHAPTER_INDEX}},
+  "studio": {"id": ""},
+  "defaults": "",
+  "moments": [
+    {
+      "name": "{{MOMENT_NAME}}",
+      "momentIndex": {{MOMENT_INDEX}},
+      "studio": {"id": ""},
+      "defaults": "",
+      "onAwake": {"actions": []},
+      "onStart": {"actions": []},
+      "onRight": {"mode": "InOrder", "triggerActionSets": []},
+      "onWrong": [],
+      "onFirstWarning": {"actions": []},
+      "onLastWarning": {"actions": []},
+      "onEnd": {"actions": []}
+    }
+  ]
+}

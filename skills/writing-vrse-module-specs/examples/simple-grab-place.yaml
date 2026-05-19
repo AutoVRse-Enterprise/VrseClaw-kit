@@ -1,0 +1,80 @@
+# Simple Module Spec Example: Grab and Place
+
+Single chapter, two moments. Player grabs an object and places it.
+
+```yaml
+module:
+  name: "Grab and Place Demo"
+  project: "BasicTraining"
+  scene_template: "BasicInteractionsSampleScene"
+
+objects:
+  - name: "TrainingBlock"
+    type: grabbable
+    position: [0.5, 1.0, 1.5]
+    properties:
+      hand_type: "Any"
+
+  - name: "DropZone"
+    type: placepoint
+    position: [1.5, 0.8, 1.5]
+    properties:
+      allowed_grabbables: ["TrainingBlock"]
+
+story:
+  chapters:
+    - name: "Basic Interaction"
+      moments:
+        - name: "Pick Up Block"
+          on_awake:
+            - action: Objects
+              query: "CHAPTER 1 - BASIC INTERACTION"
+              option: Spawn
+          on_start:
+            - voiceover: "Pick up the blue block in front of you."
+            - action: MetaLayerAction
+              query: "TrainingBlock"
+              option: SetActive
+              data:
+                Outline: true
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "TrainingBlock"
+                option: Grab
+                then:
+                  - voiceover: "Good. Now place it in the target zone."
+                  - action: MetaLayerAction
+                    query: "TrainingBlock"
+                    option: SetActive
+                    data:
+                      Outline: false
+                  - action: MetaLayerAction
+                    query: "DropZone"
+                    option: SetActive
+                    data:
+                      Outline: true
+              - trigger: PlacePointTrigger
+                query: "DropZone"
+                option: CorrectPlace
+                data:
+                  grabbableName: "TrainingBlock"
+                then:
+                  - voiceover: "Perfect! Module complete."
+                  - action: MetaLayerAction
+                    query: "DropZone"
+                    option: SetActive
+                    data:
+                      Outline: false
+          on_end:
+            - action: Objects
+              query: "CHAPTER 1 - BASIC INTERACTION"
+              option: Despawn
+```
+
+**Key patterns demonstrated:**
+- Single chapter, sequential triggers (InOrder)
+- Outline enable/disable on grab and place
+- `CorrectPlace` with explicit `grabbableName` → AI expands to `"TrainingBlock#$ID"` format
+- `on_awake` Spawn / `on_end` Despawn lifecycle

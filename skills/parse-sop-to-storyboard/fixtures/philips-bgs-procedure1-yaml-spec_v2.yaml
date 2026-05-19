@@ -1,0 +1,1392 @@
+# Auto-generated from: {{SKILLS_HOME}}\parse-sop-to-storyboard\fixtures\philips-bgs-procedure1-storyboard-test_v2.md
+# Generated: 2026-04-26 (Stage 1 verification of Plan G — Convert only)
+# Plan G compliance: vrse_name = logical name for every object (mandatory naming axis)
+
+module:
+  name: "BGS Training"
+  project: "Philips TwinTrace Pilot"
+  formatVersion: 2.0
+  art_scene: "Assets/Training/Art/vrb-philips-art/120 Modules/Scenes/Philips_Main.unity"
+  dev_scene: "Assets/StudioProjects/Philips TwinTrace Pilot/Modules/BGS/BGS Training/DevScene/BGS Training_Training.unity"
+  story_json: "Assets/StreamingAssets/Story Files/Philips TwinTrace Pilot/BGS/BGS Training/BGS Training_TrainingStory.json"
+  story_json_mode: new
+
+defaults:
+  firstWarningTimer: 30
+  lastWarningTimer: 20
+
+objects:
+  # Hand tools (shared across moments — multiple uses)
+  - name: "AllenKey3mm"
+    type: grabbable
+    vrse_name: "AllenKey3mm"          # ← AUTO-SET = name (Plan G)
+    source_object: "GRB_Allen_Key_No._03"   # real art-scene prefab name
+    shared: true
+
+  - name: "PP_AllenKey3mm"
+    type: placepoint
+    vrse_name: "PP_AllenKey3mm"       # ← AUTO-SET = name
+    shared: true
+    properties:
+      allowed_grabbables: ["AllenKey3mm"]
+
+  - name: "AllenKey25mm"
+    type: grabbable
+    vrse_name: "AllenKey25mm"         # ← AUTO-SET = name
+    source_object: "GRB_Allen_Key_No._2.5"   # real art-scene prefab name
+    shared: true
+
+  - name: "PP_AllenKey25mm"
+    type: placepoint
+    vrse_name: "PP_AllenKey25mm"      # ← AUTO-SET = name
+    shared: true
+    properties:
+      allowed_grabbables: ["AllenKey25mm"]
+
+  # Covers + trolley placepoints
+  - name: "BananaCover"
+    type: grabbable
+    vrse_name: "BananaCover"          # ← AUTO-SET = name
+    source_object: "GRB_Banana Cover"   # real art-scene prefab name (note: contains space)
+
+  - name: "PP_BananaCover"
+    type: placepoint
+    vrse_name: "PP_BananaCover"       # ← AUTO-SET = name
+    properties:
+      allowed_grabbables: ["BananaCover"]
+
+  - name: "FrontCover"
+    type: grabbable
+    vrse_name: "FrontCover"           # ← AUTO-SET = name
+    source_object: "GRB_Front Cover"   # real art-scene prefab name
+
+  - name: "PP_FrontCover"
+    type: placepoint
+    vrse_name: "PP_FrontCover"        # ← AUTO-SET = name
+    properties:
+      allowed_grabbables: ["FrontCover"]
+
+  - name: "RotationCover"
+    type: grabbable
+    vrse_name: "RotationCover"        # ← AUTO-SET = name
+    source_object: "GRB_Detector Rotation Cover"   # real art-scene prefab name
+
+  - name: "PP_RotationCover"
+    type: placepoint
+    vrse_name: "PP_RotationCover"     # ← AUTO-SET = name
+    properties:
+      allowed_grabbables: ["RotationCover"]
+
+  # Banana cover screws — single-axis names per F.2
+  - name: "BananaCoverScrew_Top"
+    type: simple
+    vrse_name: "BananaCoverScrew_Top"
+
+  - name: "BananaCoverScrew_Bottom"
+    type: simple
+    vrse_name: "BananaCoverScrew_Bottom"
+
+  # Front cover screw caps — numeric fallback (single descriptor)
+  - name: "FrontCoverScrewCap1"
+    type: touchable
+    vrse_name: "FrontCoverScrewCap1"
+
+  - name: "FrontCoverScrewCap2"
+    type: touchable
+    vrse_name: "FrontCoverScrewCap2"
+
+  # Front cover top screws
+  - name: "FrontCoverScrew_Top1"
+    type: simple
+    vrse_name: "FrontCoverScrew_Top1"
+
+  - name: "FrontCoverScrew_Top2"
+    type: simple
+    vrse_name: "FrontCoverScrew_Top2"
+
+  # Front cover bottom screws
+  - name: "FrontCoverScrew_Bottom1"
+    type: simple
+    vrse_name: "FrontCoverScrew_Bottom1"
+
+  - name: "FrontCoverScrew_Bottom2"
+    type: simple
+    vrse_name: "FrontCoverScrew_Bottom2"
+
+  # Rotation cover left-side screws
+  - name: "RotationCoverScrew_Left1"
+    type: simple
+    vrse_name: "RotationCoverScrew_Left1"
+
+  - name: "RotationCoverScrew_Left2"
+    type: simple
+    vrse_name: "RotationCoverScrew_Left2"
+
+  # Rotation cover right-side screws
+  - name: "RotationCoverScrew_Right1"
+    type: simple
+    vrse_name: "RotationCoverScrew_Right1"
+
+  - name: "RotationCoverScrew_Right2"
+    type: simple
+    vrse_name: "RotationCoverScrew_Right2"
+
+  # Control buttons
+  - name: "ParkPositionButton"
+    type: touchable
+    vrse_name: "ParkPositionButton"
+
+  - name: "SIDButton"
+    type: touchable
+    vrse_name: "SIDButton"
+
+  - name: "GreenPowerButton"
+    type: touchable
+    vrse_name: "GreenPowerButton"
+
+  # Static reference objects
+  - name: "Trolley"
+    type: simple
+    vrse_name: "Trolley"
+    shared: true
+
+  - name: "ControlModule"
+    type: simple
+    vrse_name: "ControlModule"
+
+  - name: "ReviewModule"
+    type: simple
+    vrse_name: "ReviewModule"
+
+  - name: "DetectorAssembly"
+    type: simple
+    vrse_name: "DetectorAssembly"
+
+  - name: "ControlMonitors"
+    type: simple
+    vrse_name: "ControlMonitors"
+
+spawn_points:
+  - name: "ControlPanel_SP"
+    description: "At the control module for C-arm and SID positioning (Step 1)"
+  - name: "ToolArea_SP"
+    description: "At the hex key set / tool retrieval point"
+  - name: "Detector_SP"
+    description: "In front of the detector assembly for cover removal (Steps 2-9)"
+  - name: "ConsoleRoom_SP"
+    description: "At the control console room for system shutdown (Step 10)"
+
+story:
+  chapters:
+    - name: "Remove Outer Covers"
+      chapterIndex: 0
+      moments:
+
+        # ============================================================
+        # Moment 0 — Position C-arm and SID
+        # ============================================================
+        - name: "Position C-arm and SID"
+          momentIndex: 0
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Player
+              option: Teleport
+              data:
+                targetTransform: "ControlPanel_SP"
+            - action: Objects
+              query: "Trolley"
+              option: Spawn
+            - action: Objects
+              query: "ControlModule"
+              option: Spawn
+              data: { waitForCompletion: true }
+            - action: Objects
+              query: "ParkPositionButton"
+              option: Spawn
+              data: { waitForCompletion: true }
+            - action: Objects
+              query: "SIDButton"
+              option: Spawn
+              data: { waitForCompletion: true }
+          on_start:
+            - voiceover: "Use the button on the control module to move the C-arm to the park position. Then press the SID button to bring the source-to-image distance to its minimum, improving access to the detector covers."
+            - action: MetaLayerAction
+              query: "ParkPositionButton"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: HandTouchTrigger
+                query: "ParkPositionButton"
+                option: Touch
+                then:
+                  - action: MetaLayerAction
+                    query: "ParkPositionButton"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "C-arm moving to the park position. Stand clear of its movement path."
+                  - action: MetaLayerAction
+                    query: "SIDButton"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: HandTouchTrigger
+                query: "SIDButton"
+                option: Touch
+                then:
+                  - action: MetaLayerAction
+                    query: "SIDButton"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "SID set to minimum. The detector covers are now accessible."
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Press the parking button on the control module to move the C-arm into position."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Two buttons on the control module: first the park-position button, then the SID button."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 1 — Remove Banana Cover
+        # ============================================================
+        - name: "Remove Banana Cover"
+          momentIndex: 1
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Player
+              option: Teleport
+              data: { targetTransform: "Detector_SP" }
+            - action: Objects
+              query: "DetectorAssembly"
+              option: Spawn
+            - action: Objects
+              query: "AllenKey3mm"
+              option: Spawn
+            - action: Objects
+              query: "PP_AllenKey3mm"
+              option: Spawn
+            - action: Objects
+              query: "BananaCover"
+              option: Spawn
+            - action: Objects
+              query: "PP_BananaCover"
+              option: Spawn
+            - action: Objects
+              query: "BananaCoverScrew_Top"
+              option: Spawn
+            - action: Objects
+              query: "BananaCoverScrew_Bottom"
+              option: Spawn
+          on_start:
+            - voiceover: "Retrieve the 3mm Allen key from the hex key set. The banana cover is on the right side of the detector assembly and is secured by two screws — one at the top edge and one at the bottom edge."
+            - action: MetaLayerAction
+              query: "AllenKey3mm"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "AllenKey3mm"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "AllenKey3mm"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabLock
+                  - action: MetaLayerAction
+                    query: "AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "Insert the 3mm Allen key into the bottom screw and turn counter-clockwise until fully loosened."
+                  - action: MetaLayerAction
+                    query: "BananaCoverScrew_Bottom"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "BananaCoverScrew_Bottom"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW — clip name placeholder (SOP doesn't specify)
+                  - action: Objects
+                    query: "BananaCoverScrew_Bottom"
+                    option: Despawn
+                  - voiceover: "Now remove the top screw using the same method."
+                  - action: MetaLayerAction
+                    query: "BananaCoverScrew_Top"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "BananaCoverScrew_Top"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW — clip name placeholder
+                  - action: Objects
+                    query: "BananaCoverScrew_Top"
+                    option: Despawn
+                  - voiceover: "Both screws are out. Pull the banana cover away from the main housing and place it on the trolley."
+                  - action: MetaLayerAction
+                    query: "BananaCover"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabbablePropertyChangeAction
+                    query: "BananaCover"
+                    option: ChangeIsGrabbable
+                    data: { isGrabbable: true, targetRoleSetId: 0 }
+              - trigger: GrabbableTrigger
+                query: "BananaCover"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: MetaLayerAction
+                    query: "BananaCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: MetaLayerAction
+                    query: "PP_BananaCover"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_BananaCover"
+                option: CorrectPlace
+                data:
+                  grabbableName: "BananaCover#$ID"
+                  disableGrabOnPlace: true
+                  disablePlacePointOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_BananaCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "Banana cover secured on the trolley. Now place the 3mm Allen key back."
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_AllenKey3mm"
+                option: CorrectPlace
+                data:
+                  grabbableName: "AllenKey3mm#$ID"
+                  disableGrabOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabUnlock
+                    data: { forceRelease: true }
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Pick up the 3mm Allen key from the tool tray. Use it on the banana cover's top and bottom screws."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "You need the 3mm Allen key. Move it from the tool tray into each banana cover screw."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 2 — Expose Front Cover Fasteners
+        # ============================================================
+        - name: "Expose Front Cover Fasteners"
+          momentIndex: 2
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Objects
+              query: "FrontCoverScrewCap1"
+              option: Spawn
+            - action: Objects
+              query: "FrontCoverScrewCap2"
+              option: Spawn
+          on_start:
+            - voiceover: "Locate the two screw covers at the top edge of the front cover. Remove both by hand to expose the underlying fasteners, then place them on the trolley."
+            # Multi-target Highlight: emit one MetaLayerAction per target
+            - action: MetaLayerAction
+              query: "FrontCoverScrewCap1"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: MetaLayerAction
+              query: "FrontCoverScrewCap2"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+          on_right:
+            mode: Random
+            steps:
+              - trigger: HandTouchTrigger
+                query: "FrontCoverScrewCap1"
+                option: Touch
+                then:
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrewCap1"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: Objects
+                    query: "FrontCoverScrewCap1"
+                    option: Despawn
+                  - voiceover: "First cap removed."
+              - trigger: HandTouchTrigger
+                query: "FrontCoverScrewCap2"
+                option: Touch
+                then:
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrewCap2"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: Objects
+                    query: "FrontCoverScrewCap2"
+                    option: Despawn
+                  - voiceover: "Second cap removed. The fasteners are now exposed."
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Pop both screw covers off the top edge of the front cover. They lift off by hand."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Touch each of the two screw covers at the top of the front cover to remove them."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 3 — Remove Front Cover Top Screws
+        # ============================================================
+        - name: "Remove Front Cover Top Screws"
+          momentIndex: 3
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Objects
+              query: "FrontCoverScrew_Top1"
+              option: Spawn
+            - action: Objects
+              query: "FrontCoverScrew_Top2"
+              option: Spawn
+          on_start:
+            - voiceover: "Pick up the 3mm Allen key again. Remove the two screws at the top of the front cover, turning each counter-clockwise until fully removed. Make sure the screws don't remain partially embedded."
+            - action: MetaLayerAction
+              query: "AllenKey3mm"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "AllenKey3mm"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "AllenKey3mm"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabLock
+                  - action: MetaLayerAction
+                    query: "AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrew_Top1"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "FrontCoverScrew_Top1"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "FrontCoverScrew_Top1"
+                    option: Despawn
+                  - voiceover: "First top screw out. Move on to the second."
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrew_Top2"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "FrontCoverScrew_Top2"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "FrontCoverScrew_Top2"
+                    option: Despawn
+                  - voiceover: "Both top screws removed. Place the screws on the trolley and return the 3mm Allen key."
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_AllenKey3mm"
+                option: CorrectPlace
+                data:
+                  grabbableName: "AllenKey3mm#$ID"
+                  disableGrabOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabUnlock
+                    data: { forceRelease: true }
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Use the 3mm Allen key on the two top screws of the front cover."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Pick up the 3mm Allen key and remove both top screws of the front cover."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 4 — Remove Front Cover Bottom Screws
+        # ============================================================
+        - name: "Remove Front Cover Bottom Screws"
+          momentIndex: 4
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Objects
+              query: "FrontCoverScrew_Bottom1"
+              option: Spawn
+            - action: Objects
+              query: "FrontCoverScrew_Bottom2"
+              option: Spawn
+          on_start:
+            - voiceover: "A second person must hold the front cover securely while you remove the bottom screws — the cover will become free once these screws are out and could fall, damaging internal components or injuring personnel. Use the 3mm Allen key on the two bottom screws. Be careful — do not let any screws fall into the assembly holes."
+            - action: MetaLayerAction
+              query: "AllenKey3mm"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "AllenKey3mm"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "AllenKey3mm"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabLock
+                  - action: MetaLayerAction
+                    query: "AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrew_Bottom1"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "FrontCoverScrew_Bottom1"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "FrontCoverScrew_Bottom1"
+                    option: Despawn
+                  - voiceover: "First bottom screw removed."
+                  - action: MetaLayerAction
+                    query: "FrontCoverScrew_Bottom2"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "FrontCoverScrew_Bottom2"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey3mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_3mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "FrontCoverScrew_Bottom2"
+                    option: Despawn
+                  - voiceover: "Both bottom screws are out. The front cover is now free. Place the 3mm Allen key back on the trolley."
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_AllenKey3mm"
+                option: CorrectPlace
+                data:
+                  grabbableName: "AllenKey3mm#$ID"
+                  disableGrabOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey3mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabLockAction
+                    query: "AllenKey3mm"
+                    option: GrabUnlock
+                    data: { forceRelease: true }
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Confirm someone is supporting the front cover. Use the 3mm Allen key on the two bottom screws."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Use the 3mm Allen key on the two bottom screws of the front cover. The cover will be free once they're out — make sure it's being held."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 5 — Remove the Front Cover
+        # ============================================================
+        - name: "Remove the Front Cover"
+          momentIndex: 5
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake: []
+          on_start:
+            - voiceover: "Grasp the front cover at its edges and gently pull it outward and slightly downward to disengage from the internal brackets. Then place it on the trolley. Handle gently — avoid contact with internal cables."
+            - action: MetaLayerAction
+              query: "FrontCover"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "FrontCover"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "FrontCover"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: MetaLayerAction
+                    query: "FrontCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: MetaLayerAction
+                    query: "PP_FrontCover"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_FrontCover"
+                option: CorrectPlace
+                data:
+                  grabbableName: "FrontCover#$ID"
+                  disableGrabOnPlace: true
+                  disablePlacePointOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_FrontCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "Front cover secured on the trolley."
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Lift the front cover away and place it on the trolley."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Grab the front cover and place it on its designated spot on the trolley."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 6 — Remove Rotation Cover Screws (Left Side) [HAS OnWrong]
+        # ============================================================
+        - name: "Remove Rotation Cover Screws (Left Side)"
+          momentIndex: 6
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Objects
+              query: "RotationCover"
+              option: Spawn
+            - action: Objects
+              query: "PP_RotationCover"
+              option: Spawn
+            - action: Objects
+              query: "RotationCoverScrew_Left1"
+              option: Spawn
+            - action: Objects
+              query: "RotationCoverScrew_Left2"
+              option: Spawn
+            - action: Objects
+              query: "AllenKey25mm"
+              option: Spawn
+            - action: Objects
+              query: "PP_AllenKey25mm"
+              option: Spawn
+          on_start:
+            - voiceover: "Locate the detector rotation cover near the imaging detector head. Identify the two screws on the left side. Use the 2.5mm Allen key — not the 3mm — to remove both. A common error is selecting the 3mm; the rotation cover uses 2.5mm."
+            - action: MetaLayerAction
+              query: "AllenKey25mm"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "AllenKey25mm"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+            - action: GrabbablePropertyChangeAction
+              query: "AllenKey3mm"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_wrong:
+            - trigger: GrabbableTrigger
+              query: "AllenKey3mm"
+              option: Grab
+              data: { handOption: "Any" }
+              then:
+                - voiceover: "Stop. The rotation cover screws use the 2.5mm Allen key, not the 3mm. Using the 3mm here will strip the screw heads."
+                - action: HapticsAction
+                  option: Both
+                  data: { hapticIntensity: 0.5, hapticDuration: 0.5 }
+                - action: Objects
+                  query: "AllenKey3mm"
+                  option: SetComponentProperty
+                  data:
+                    component: "Grabbable"
+                    property: "isGrabbable"
+                    propertyValue: "true"
+                    forceRelease: true
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "AllenKey25mm"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: GrabLockAction
+                    query: "AllenKey25mm"
+                    option: GrabLock
+                  - action: MetaLayerAction
+                    query: "AllenKey25mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabbablePropertyChangeAction
+                    query: "AllenKey3mm"
+                    option: ChangeIsGrabbable
+                    data: { isGrabbable: false, targetRoleSetId: 0 }
+                  - action: MetaLayerAction
+                    query: "RotationCoverScrew_Left1"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "RotationCoverScrew_Left1"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey25mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_25mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "RotationCoverScrew_Left1"
+                    option: Despawn
+                  - voiceover: "First left-side screw removed."
+                  - action: MetaLayerAction
+                    query: "RotationCoverScrew_Left2"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "RotationCoverScrew_Left2"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey25mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_25mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "RotationCoverScrew_Left2"
+                    option: Despawn
+                  - voiceover: "Both left-side screws removed. Place them on the trolley and keep the 2.5mm Allen key — you'll need it for the right side."
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "The rotation cover uses the 2.5mm Allen key. Pick it up and remove the two left-side screws."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Confirm you have the 2.5mm Allen key — the smaller one — and remove the two screws on the left side of the rotation cover."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 7 — Remove Rotation Cover Screws (Right Side)
+        # ============================================================
+        - name: "Remove Rotation Cover Screws (Right Side)"
+          momentIndex: 7
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Objects
+              query: "RotationCoverScrew_Right1"
+              option: Spawn
+            - action: Objects
+              query: "RotationCoverScrew_Right2"
+              option: Spawn
+          on_start:
+            - voiceover: "Move to the right side of the rotation cover. Remove the two screws on the right side using the 2.5mm Allen key, then place the screws on the trolley."
+            - action: MetaLayerAction
+              query: "RotationCoverScrew_Right1"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: CollisionTrigger
+                query: "RotationCoverScrew_Right1"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey25mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_25mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "RotationCoverScrew_Right1"
+                    option: Despawn
+                  - voiceover: "First right-side screw removed."
+                  - action: MetaLayerAction
+                    query: "RotationCoverScrew_Right2"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: CollisionTrigger
+                query: "RotationCoverScrew_Right2"
+                option: Enter
+                data: { targetCollisionGameObject: "AllenKey25mm#$ID", isTrigger: true }
+                then:
+                  - action: Animation
+                    option: Play
+                    data: { _clipName: "ScrewRemove_25mm", waitForCompletion: false }   # TODO: AUTHOR REVIEW
+                  - action: Objects
+                    query: "RotationCoverScrew_Right2"
+                    option: Despawn
+                  - voiceover: "All four rotation cover screws are now removed. Place the 2.5mm Allen key back on the trolley."
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey25mm"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_AllenKey25mm"
+                option: CorrectPlace
+                data:
+                  grabbableName: "AllenKey25mm#$ID"
+                  disableGrabOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_AllenKey25mm"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: GrabLockAction
+                    query: "AllenKey25mm"
+                    option: GrabUnlock
+                    data: { forceRelease: true }
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Use the 2.5mm Allen key on the two right-side screws of the rotation cover."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Move to the right side of the rotation cover. Remove both screws with the 2.5mm Allen key."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 8 — Remove the Rotation Cover
+        # ============================================================
+        - name: "Remove the Rotation Cover"
+          momentIndex: 8
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake: []
+          on_start:
+            - voiceover: "With all four screws removed, carefully pull the rotation cover away from the detector assembly. Check that no cables are caught underneath before pulling. Place the cover on the trolley."
+            - action: MetaLayerAction
+              query: "RotationCover"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+            - action: GrabbablePropertyChangeAction
+              query: "RotationCover"
+              option: ChangeIsGrabbable
+              data: { isGrabbable: true, targetRoleSetId: 0 }
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: GrabbableTrigger
+                query: "RotationCover"
+                option: Grab
+                data: { handOption: "Any" }
+                then:
+                  - action: MetaLayerAction
+                    query: "RotationCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - action: MetaLayerAction
+                    query: "PP_RotationCover"
+                    option: SetActive
+                    data:
+                      Outline: true
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+              - trigger: PlacePointTrigger
+                query: "PP_RotationCover"
+                option: CorrectPlace
+                data:
+                  grabbableName: "RotationCover#$ID"
+                  disableGrabOnPlace: true
+                  disablePlacePointOnPlace: true
+                then:
+                  - action: MetaLayerAction
+                    query: "PP_RotationCover"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "Rotation cover secured on the trolley."
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Pull the rotation cover away from the detector and place it on the trolley."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Grab the rotation cover and place it on its designated spot on the trolley."
+          on_end:
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+
+        # ============================================================
+        # Moment 9 — Shut Down the System (chapter-final cleanup)
+        # ============================================================
+        - name: "Shut Down the System"
+          momentIndex: 9
+          defaults:
+            chapterFirstWarningTimer: 30
+            chapterLastWarningTimer: 20
+          on_awake:
+            - action: Player
+              option: Teleport
+              data: { targetTransform: "ConsoleRoom_SP" }
+            - action: Objects
+              query: "ReviewModule"
+              option: Spawn
+            - action: Objects
+              query: "ControlMonitors"
+              option: Spawn
+            - action: Objects
+              query: "GreenPowerButton"
+              option: Spawn
+          on_start:
+            - voiceover: "Walk to the control console room. Ensure all personnel are clear of the system. On the Right Control Panel — the review module — press and hold the green power button for about one second. Watch both monitors for the Philips logo and the message 'The X-ray system is shutting down.'"
+            - action: MetaLayerAction
+              query: "GreenPowerButton"
+              option: SetActive
+              data:
+                Outline: true
+                Label: false
+                Highlighter: false
+                GhostHand: { ghostHandsState: "" }
+                targetRoleSetId: 0
+          on_right:
+            mode: InOrder
+            steps:
+              - trigger: HandTouchTrigger
+                query: "GreenPowerButton"
+                option: Touch
+                then:
+                  - action: MetaLayerAction
+                    query: "GreenPowerButton"
+                    option: SetActive
+                    data:
+                      Outline: false
+                      Label: false
+                      Highlighter: false
+                      GhostHand: { ghostHandsState: "" }
+                      targetRoleSetId: 0
+                  - voiceover: "Shutdown sequence started. Wait for the Philips logo and the shutdown message on both monitors before doing anything else. Do not power off or unplug until the screen confirms complete shutdown."
+                  - action: Player
+                    option: CameraFade
+                    data: { fadeType: "out", fadeDuration: 1.0, waitForCompletion: true }
+                  - action: TimerAction
+                    option: Start
+                    data: { duration: 4, waitForCompletion: true }
+                  - action: Player
+                    option: CameraFade
+                    data: { fadeType: "in", fadeDuration: 1.0, waitForCompletion: true }
+          on_first_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Press the green power button on the review module in the console room to shut down the system."
+          on_last_warning:
+            - action: HapticsAction
+              option: Both
+              data: { hapticIntensity: 0.25, hapticDuration: 0.25 }
+            - voiceover: "Touch the green power button on the right control panel and hold for one second to begin shutdown."
+          on_end:
+            - voiceover: "Procedure 1 complete. The system is powered down. Outer covers removed and ready for the next procedure."
+            - action: TimerAction
+              option: Start
+              data: { duration: 2, waitForCompletion: true }
+            # Chapter cleanup: despawn shared + chapter-exclusive objects
+            - action: Objects
+              query: "Trolley"
+              option: Despawn
+            - action: Objects
+              query: "AllenKey3mm"
+              option: Despawn
+            - action: Objects
+              query: "PP_AllenKey3mm"
+              option: Despawn
+            - action: Objects
+              query: "AllenKey25mm"
+              option: Despawn
+            - action: Objects
+              query: "PP_AllenKey25mm"
+              option: Despawn
+            - action: Objects
+              query: "BananaCover"
+              option: Despawn
+            - action: Objects
+              query: "PP_BananaCover"
+              option: Despawn
+            - action: Objects
+              query: "FrontCover"
+              option: Despawn
+            - action: Objects
+              query: "PP_FrontCover"
+              option: Despawn
+            - action: Objects
+              query: "RotationCover"
+              option: Despawn
+            - action: Objects
+              query: "PP_RotationCover"
+              option: Despawn
+            - action: Objects
+              query: "ControlModule"
+              option: Despawn
+            - action: Objects
+              query: "ReviewModule"
+              option: Despawn
+            - action: Objects
+              query: "DetectorAssembly"
+              option: Despawn
+            - action: Objects
+              query: "ControlMonitors"
+              option: Despawn
+            - action: Objects
+              query: "ParkPositionButton"
+              option: Despawn
+            - action: Objects
+              query: "SIDButton"
+              option: Despawn
+            - action: Objects
+              query: "GreenPowerButton"
+              option: Despawn
