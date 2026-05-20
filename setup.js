@@ -14,6 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const DIST_ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -246,8 +247,36 @@ async function main() {
     warn(`unity-mcp-pro/plugin/ folder is empty — run tools/extract-templates.js first.`);
   }
 
+  // ─── Install MCP server dependencies ───────────────────────────────────
+  // The MCP server is shipped pre-built (build/index.js) but its node_modules
+  // are gitignored — they MUST be installed locally before the console can
+  // spawn the server. Skipping this is the #1 cause of "Waiting for MCP server".
+  head('8. Installing MCP server dependencies');
+  const mcpServerDir = path.join(DIST_ROOT, 'unity-mcp-pro', 'server');
+  const mcpServerPkg = path.join(mcpServerDir, 'package.json');
+  let mcpDepsInstalled = false;
+  if (fs.existsSync(mcpServerPkg)) {
+    log(`  Running npm install in ${mcpServerDir} ...`);
+    log(`  (this is a one-time step — installs @modelcontextprotocol/sdk + ws)`);
+    const result = spawnSync('npm', ['install', '--silent', '--no-audit', '--no-fund'], {
+      cwd: mcpServerDir,
+      stdio: 'inherit',
+      shell: true,
+    });
+    if (result.status === 0) {
+      ok('MCP server dependencies installed');
+      mcpDepsInstalled = true;
+    } else {
+      warn(`npm install failed in ${mcpServerDir} (exit code ${result.status}).`);
+      warn(`The MCP server WILL NOT WORK until you run this manually:`);
+      warn(`  cd "${mcpServerDir}" && npm install`);
+    }
+  } else {
+    warn(`unity-mcp-pro/server/package.json not found — MCP server not bundled.`);
+  }
+
   // ─── Install VRseBot editor helpers ────────────────────────────────────
-  head('8. Installing VRseBot editor helpers');
+  head('9. Installing VRseBot editor helpers');
   const helpersSrc = path.join(DIST_ROOT, 'vrse-editor-helpers');
   if (fs.existsSync(helpersSrc)) {
     for (const [src, rel] of walkFiles(helpersSrc)) {
@@ -276,11 +305,12 @@ async function main() {
   ok(`${skillsInstalled} skill file(s) installed`);
   ok(`${helpersInstalled} editor helper(s) installed`);
   ok(`${mcpFiles} MCP plugin file(s) installed`);
+  ok(`${mcpDepsInstalled ? 'MCP server dependencies installed' : 'MCP server dependencies SKIPPED (install manually)'}`);
   ok(`${templates} template(s) rendered`);
   ok(`${backups} file(s) backed up (.pre-vrse-install.bak)`);
 
   // ─── Run verify.js ─────────────────────────────────────────────────────
-  head('9. Running verify.js');
+  head('10. Running verify.js');
   try {
     const verify = await import('./verify.js');
     const result = await verify.runVerify({ SKILLS_HOME, CONSOLE_HOME, UNITY_PROJECT });
@@ -296,13 +326,20 @@ async function main() {
 
   // ─── Next steps ────────────────────────────────────────────────────────
   head('Next steps');
-  log(`  1. cd ${CONSOLE_HOME}`);
-  log(`  2. npm install`);
+  log(`  1. cd "${CONSOLE_HOME}"`);
+  log(`  2. npm install   (installs the console's dependencies)`);
   log(`  3. Open Unity on ${UNITY_PROJECT} and wait for the plugin + editor helpers to compile.`);
-  log(`     Look for "[MCP] WebSocket server listening on port 6605" in the Unity Console.`);
+  log(`     Look for "[MCP] Unity MCP Pro plugin initialized" in the Unity Console.`);
+  log(`     Open Window → Unity MCP Pro — status should be "Waiting for MCP server..." (yellow).`);
   log(`     Confirm the menu "VRseBatch → Run Batch Tasks" exists (proves editor helpers compiled).`);
   log(`  4. npm run dev`);
   log(`  5. Browse to http://localhost:3000`);
+  log(`  6. Start any build → within 3 seconds the Unity MCP Pro window flips to "Connected".`);
+  if (!mcpDepsInstalled) {
+    log('');
+    warn(`MCP server deps were NOT installed automatically. The console will fail to connect`);
+    warn(`to Unity until you run: cd "${mcpServerDir}" && npm install`);
+  }
   log('');
 }
 
