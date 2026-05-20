@@ -365,6 +365,9 @@ export async function getCheckpointsForBuild(buildId: string): Promise<Checkpoin
 // Run DDL at startup so the app works without running drizzle-kit migrations
 
 export async function initSchema(): Promise<void> {
+  // Step 1: Base tables. Indexes that reference ALTER-added columns CANNOT live
+  // here — on a fresh DB the index creation runs before the column exists and
+  // SQLite errors out. Indexes go in Step 3, after migrations.
   await client.executeMultiple(`
     CREATE TABLE IF NOT EXISTS builds (
       id TEXT PRIMARY KEY,
@@ -412,15 +415,9 @@ export async function initSchema(): Promise<void> {
       stage TEXT,
       timestamp INTEGER NOT NULL
     );
-
-    CREATE INDEX IF NOT EXISTS idx_logs_build_id ON logs(build_id);
-    CREATE INDEX IF NOT EXISTS idx_checkpoints_build_id ON checkpoints(build_id);
-    CREATE INDEX IF NOT EXISTS idx_builds_created_at ON builds(created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_activity_items_build_id ON activity_items(build_id);
-    CREATE INDEX IF NOT EXISTS idx_builds_parent_build_id ON builds(parent_build_id);
   `);
 
-  // Additive migrations — safe to re-run, ignored if column already exists
+  // Step 2: Additive column migrations — safe to re-run, ignored if column already exists
   const migrations = [
     `ALTER TABLE builds ADD COLUMN artifact_paths TEXT`,
     `ALTER TABLE builds ADD COLUMN diff_output TEXT`,
@@ -438,4 +435,14 @@ export async function initSchema(): Promise<void> {
   for (const sql of migrations) {
     try { await client.execute(sql); } catch { /* column already exists */ }
   }
+
+  // Step 3: Indexes — created after all columns exist (including ALTER-added ones).
+  // Idempotent via IF NOT EXISTS.
+  await client.executeMultiple(`
+    CREATE INDEX IF NOT EXISTS idx_logs_build_id ON logs(build_id);
+    CREATE INDEX IF NOT EXISTS idx_checkpoints_build_id ON checkpoints(build_id);
+    CREATE INDEX IF NOT EXISTS idx_builds_created_at ON builds(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_activity_items_build_id ON activity_items(build_id);
+    CREATE INDEX IF NOT EXISTS idx_builds_parent_build_id ON builds(parent_build_id);
+  `);
 }
