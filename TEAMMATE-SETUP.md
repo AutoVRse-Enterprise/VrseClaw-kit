@@ -12,6 +12,7 @@ Install these first. The setup script will fail if any are missing.
 - **Claude Code CLI** — https://claude.com/claude-code, logged in to an account with `claude-opus-4-7` access
 - **Your Unity project must already have the VRseBuilder SDK installed** at `<unity-project>/Assets/VRseBuilder/_Core/`
 - **GitHub access to the AutoVRse-Enterprise org.** If it enforces SAML SSO, authorise your SSH key / token first.
+- **(Optional) OpenRouter account + API key** (`sk-or-...` from https://openrouter.ai/keys) — only if you want to route builds through OpenRouter (team API-key billing) instead of a personal Claude Code login. The default Claude-direct path needs no OpenRouter account.
 
 ## Step 1 — Fix PowerShell execution policy (Windows)
 
@@ -58,12 +59,16 @@ cd VrseClaw-kit
 node setup.js
 ```
 
-Answer the four prompts:
+Answer the prompts:
 
 - **CONSOLE_HOME** → press Enter (use default)
 - **UNITY_PROJECT** → full absolute path to your Unity project (e.g. `D:\MyProject`)
 - **MCP server clone** → path to your `vrsebuildersdk-unity-mcp-server` clone from Step 3
 - **MCP plugin clone** → path to your `VRseBuilderSDK-mcp-plugin` clone from Step 3
+- **Use OpenRouter?** → press Enter for **N** (Claude-direct, the default). Type `y` only to route builds through OpenRouter.
+- **(only if you typed `y`) OpenRouter API key + model slug** → paste your `sk-or-...` key, then accept the default slug or paste a current one from https://openrouter.ai/models.
+
+On the default path (Enter), your `.env.local` is byte-identical to everyone else's — zero behaviour change.
 
 The script installs skills, the console, runs `npm install` in your server clone, junctions your plugin clone into the Unity project's `Packages/`, installs the editor helpers, and writes a `.mcp.json` + `.claude/settings.local.json` into your Unity project. Expected end summary: 40+ skills, 16 helpers, server deps installed, plugin junctioned (live), 0 errors.
 
@@ -122,6 +127,22 @@ Because the kit **wires** to your clones instead of copying them:
 
 ---
 
+## Switching billing modes after install
+
+Which provider the console uses lives entirely in `<console_home>/.env.local` — no reinstall needed. Restart `npm run dev` after editing.
+
+- **Claude-direct → OpenRouter:** switch the model to an OpenRouter slug and add two lines:
+  ```
+  CLAUDE_MODEL=anthropic/claude-sonnet-4.5
+  ANTHROPIC_BASE_URL=https://openrouter.ai/api/v1
+  ANTHROPIC_AUTH_TOKEN=sk-or-...
+  ```
+- **OpenRouter → Claude-direct:** delete the `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` lines and set `CLAUDE_MODEL` back to a Claude id (e.g. `claude-opus-4-7`).
+
+In OpenRouter mode, change the model by **editing `.env.local` directly** — not via the in-app Settings page (its model dropdown lists Claude-direct ids only; see Troubleshooting). Note: OpenRouter routing loses Anthropic prompt-caching and session-resume, so long (250-turn) builds run slower and cost more than the Claude-direct baseline.
+
+---
+
 ## Troubleshooting
 
 ### `npm.ps1 cannot be loaded because running scripts is disabled`
@@ -164,6 +185,23 @@ Then `Ctrl+C` the `npm run dev` window and re-run `npm run dev`.
 
 Claude Code not logged in or account lacks `claude-opus-4-7` access. Run `claude` in a terminal and sign in.
 
+### OpenRouter mode "doesn't engage" — builds still hit Anthropic
+
+The console applies a `.env.local` value only if that variable isn't already set in your OS environment, so a leftover OS-level `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, or `ANTHROPIC_API_KEY` silently wins. Check and clear them for the shell before `npm run dev`:
+```powershell
+Get-ChildItem env:ANTHROPIC*
+Remove-Item env:ANTHROPIC_API_KEY, env:ANTHROPIC_BASE_URL, env:ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
+```
+(A stale OS `ANTHROPIC_BASE_URL` breaks the default Claude-direct path the same way.)
+
+### OpenRouter build 400s on the model after saving in Settings
+
+The in-app Settings page model dropdown lists Claude-direct ids only. Saving it while in OpenRouter mode writes an Anthropic id into `CLAUDE_MODEL` while `ANTHROPIC_BASE_URL` still points at OpenRouter → 400. In OpenRouter mode, change the model by editing `.env.local`, not via Settings.
+
+### Keep your OpenRouter key safe
+
+It's stored in plaintext in `<console_home>/.env.local` (already gitignored — never commit it). Rotate it at https://openrouter.ai/keys if it leaks.
+
 ### To re-run setup.js cleanly later
 
-Just run it again — it's idempotent. Any overwritten file gets a `.pre-vrse-install.bak` sibling. Your MCP clones are left untouched.
+Just run it again — it's idempotent. Any overwritten file gets a `.pre-vrse-install.bak` sibling. Your MCP clones are left untouched. Note: re-running rewrites `.env.local` from the template (a default re-run **removes** OpenRouter lines; an opt-in re-run adds them), and `.pre-vrse-install.bak` is a one-time pristine snapshot — not an undo-stack — so back up manual `.env.local` edits first.

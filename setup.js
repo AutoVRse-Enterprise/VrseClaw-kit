@@ -35,6 +35,17 @@ const MCP_BRANCH      = 'features/bharathan';
 // Dir name created inside Unity's Packages/ for the plugin (junction target name).
 const PLUGIN_PACKAGE_DIR = 'anklebreaker-unity-mcp';
 
+// ─── OpenRouter (optional dual-mode) ───────────────────────────────────────
+// The console drives builds via the Claude Agent SDK, which reads
+// ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN from the environment at runtime.
+// OpenRouter exposes an Anthropic-compatible endpoint, so an opt-in teammate can
+// route the whole pipeline through OpenRouter with NO console code change — we
+// just write two extra lines + an OpenRouter model slug into .env.local. The
+// default (Claude-direct) path leaves .env.local byte-identical to today.
+// Override the default model at the prompt or via the OPENROUTER_MODEL env var.
+const OPENROUTER_DEFAULT_MODEL = 'anthropic/claude-sonnet-4.5';
+const OPENROUTER_BASE_URL      = 'https://openrouter.ai/api/v1';
+
 // ─── Pretty-print helpers ──────────────────────────────────────────────────
 const c = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m',
@@ -183,6 +194,7 @@ async function main() {
   const nonInteractive = process.argv.includes('--yes') || !!process.env.UNITY_PROJECT;
 
   let CONSOLE_HOME, UNITY_PROJECT, MCP_SERVER_DIR, MCP_PLUGIN_DIR;
+  let useOpenRouter = false, OPENROUTER_KEY = '', OPENROUTER_MODEL = OPENROUTER_DEFAULT_MODEL;
 
   if (nonInteractive) {
     head('1. Configure paths (from env vars, non-interactive)');
@@ -194,6 +206,11 @@ async function main() {
     log(`  UNITY_PROJECT  = ${UNITY_PROJECT}`);
     log(`  MCP_SERVER_DIR = ${MCP_SERVER_DIR}`);
     log(`  MCP_PLUGIN_DIR = ${MCP_PLUGIN_DIR}`);
+    // Opt into OpenRouter non-interactively by setting OPENROUTER_KEY (presence = on).
+    OPENROUTER_KEY   = (process.env.OPENROUTER_KEY || '').trim();
+    useOpenRouter    = !!OPENROUTER_KEY;
+    OPENROUTER_MODEL = (process.env.OPENROUTER_MODEL || OPENROUTER_DEFAULT_MODEL).trim();
+    if (useOpenRouter) log(`  OpenRouter     = ON (model ${OPENROUTER_MODEL}, key ****${OPENROUTER_KEY.slice(-4)})`);
   } else {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     head('1. Configure paths');
@@ -205,6 +222,18 @@ async function main() {
     UNITY_PROJECT  = path.resolve(await prompt(rl, 'Path to your Unity project (required)', ''));
     MCP_SERVER_DIR = path.resolve(await prompt(rl, 'Path to your vrsebuildersdk-unity-mcp-server clone (required)', ''));
     MCP_PLUGIN_DIR = path.resolve(await prompt(rl, 'Path to your VRseBuilderSDK-mcp-plugin clone (required)', ''));
+    // Optional: route builds through OpenRouter instead of Claude-direct.
+    const orAns = (await prompt(rl, 'Use OpenRouter instead of Claude-direct? (y/N)', 'N')).toLowerCase();
+    useOpenRouter = orAns === 'y' || orAns === 'yes';
+    if (useOpenRouter) {
+      OPENROUTER_KEY   = await prompt(rl, 'OpenRouter API key (sk-or-...)', '');
+      OPENROUTER_MODEL = await prompt(rl, 'OpenRouter model slug', OPENROUTER_DEFAULT_MODEL);
+      if (!OPENROUTER_KEY) {
+        // Fat-fingered "y" with no key → fall back to Claude-direct (no .env.local change).
+        useOpenRouter = false;
+        warn('No OpenRouter key entered — falling back to Claude-direct (.env.local unchanged).');
+      }
+    }
     rl.close();
   }
 
@@ -336,7 +365,16 @@ async function main() {
       continue;
     }
     const raw = fs.readFileSync(src, 'utf-8');
-    const rendered = substitute(raw, tokens);
+    let rendered = substitute(raw, tokens);
+    // OpenRouter opt-in: redirect ONLY .env.local at render time. The key is
+    // interpolated straight into this string and is NEVER added to `tokens`, so
+    // it cannot leak into other templates or the Token-map debug print above.
+    if (srcName === 'env-local.template' && useOpenRouter && OPENROUTER_KEY) {
+      rendered = rendered.replace(/^CLAUDE_MODEL=.*$/m, `CLAUDE_MODEL=${OPENROUTER_MODEL}`);
+      rendered = rendered.trimEnd()
+        + `\nANTHROPIC_BASE_URL=${OPENROUTER_BASE_URL}`
+        + `\nANTHROPIC_AUTH_TOKEN=${OPENROUTER_KEY}\n`;
+    }
     const bak = writeWithBackup(destPath, rendered);
     if (bak) backups++;
     templates++;
@@ -414,6 +452,7 @@ async function main() {
   ok(`MCP server: wired to ${MCP_SERVER_DIR} (${mcpDepsInstalled ? 'deps installed' : 'deps SKIPPED — install manually'})`);
   ok(`MCP plugin: ${pluginMode === 'junction' ? 'junctioned (live)' : pluginMode === 'copy' ? 'copied (snapshot)' : 'NOT linked'} → Packages/${PLUGIN_PACKAGE_DIR}`);
   ok(`${templates} template(s) rendered`);
+  if (useOpenRouter) ok(`OpenRouter mode: .env.local points the SDK at ${OPENROUTER_BASE_URL} (model ${OPENROUTER_MODEL})`);
   ok(`${backups} file(s) backed up (.pre-vrse-install.bak)`);
 
   // ─── Run verify.js ─────────────────────────────────────────────────────

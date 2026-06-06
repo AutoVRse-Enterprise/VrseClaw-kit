@@ -12,7 +12,7 @@ The MCP server and Unity plugin are **not part of this kit and are never cloned 
 | Where | What's installed |
 |-------|------------------|
 | `~/.claude/skills/` | 9 skill folders (vrse-module-pipeline + 8 supporting skills), with all cross-references resolved to your machine's paths. |
-| `<console_home>/` | The VRseBotConsole Next.js app, fully configured `.env.local` (`UNITY_MCP_SERVER_PATH` → your server clone), and a CLAUDE.md tailored to your paths. |
+| `<console_home>/` | The VRseBotConsole Next.js app, fully configured `.env.local` (`UNITY_MCP_SERVER_PATH` → your server clone), and a CLAUDE.md tailored to your paths. `.env.local` is Claude-direct by default; opt into OpenRouter at install and it also gets `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` and an OpenRouter model slug — same console, zero code change. |
 | `<unity_project>/Packages/anklebreaker-unity-mcp/` | **Junction** → your `VRseBuilderSDK-mcp-plugin` clone (live; copy fallback if symlinks are blocked). |
 | `<unity_project>/.mcp.json` | Claude Code MCP config — `vrsebuilder` server → your server clone's `src/index.js`. |
 | `<unity_project>/.claude/settings.local.json` | Pre-approves `mcp__vrsebuilder__*` so interactive Claude Code sessions don't prompt on every call. |
@@ -29,6 +29,7 @@ The MCP server's deps are installed (`npm install`) inside your server clone. Th
 - **Claude Code CLI** — logged in to an Anthropic account with `claude-opus-4-7` access
 - **A Unity project with the VRseBuilder SDK already installed** at `Assets/VRseBuilder/_Core/`.
 - **GitHub access to the AutoVRse-Enterprise org** — you'll clone the two MCP repos yourself.
+- **(Optional) OpenRouter account + API key** — only if you want to route builds through OpenRouter (team API-key billing) instead of a personal Claude Code login. Sign up at [openrouter.ai](https://openrouter.ai/), add credit, and generate a key at [openrouter.ai/keys](https://openrouter.ai/keys).
 
 ### Clone the two MCP repos first (you own these)
 
@@ -63,6 +64,16 @@ npm install
 npm run dev
 # Browse to http://localhost:3000
 ```
+
+## Optional: route builds through OpenRouter
+
+The console drives builds with the Claude Agent SDK, which reads `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` from the environment at runtime. OpenRouter exposes an Anthropic-compatible endpoint, so you can route the whole pipeline through OpenRouter (centralized API-key billing instead of a personal Claude login) with **no code change** — `setup.js` just writes two extra `.env.local` lines + an OpenRouter model slug.
+
+- **Opt in at install:** answer `y` to the "Use OpenRouter?" prompt and paste your `sk-or-...` key (default model `anthropic/claude-sonnet-4.5`, overridable at the prompt).
+- **Non-interactive:** `OPENROUTER_KEY=sk-or-... OPENROUTER_MODEL=anthropic/claude-sonnet-4.5 UNITY_PROJECT=... node setup.js`
+- **Switch later:** edit `<console_home>/.env.local` (see TEAMMATE-SETUP.md → "Switching billing modes after install").
+
+Caveats: an OS-level `ANTHROPIC_*` env var **wins over `.env.local`** (clear it first — see TEAMMATE-SETUP troubleshooting), and OpenRouter routing loses Anthropic prompt-caching/session-resume, so long (250-turn) builds run slower and cost more. Claude-direct (the default) is the performance/cost baseline.
 
 ## What `setup.js` does to your Unity project
 
