@@ -139,7 +139,7 @@ Which provider the console uses lives entirely in `<console_home>/.env.local` �
   ```
 - **OpenRouter → Claude-direct:** delete the `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` lines and set `CLAUDE_MODEL` back to a Claude id (e.g. `claude-opus-4-7`).
 
-In OpenRouter mode, change the model by **editing `.env.local` directly** — not via the in-app Settings page (its model dropdown lists Claude-direct ids only; see Troubleshooting). Note: OpenRouter routing loses Anthropic prompt-caching and session-resume, so long (250-turn) builds run slower and cost more than the Claude-direct baseline.
+You can do all of this from the in-app **Settings page** (the **Provider & Billing** section has *Provider Base URL* + *Provider API Key* fields, and **Model** is a free-text field that accepts any slug) — or by editing `.env.local` directly. Either way, provider/key changes need a `npm run dev` restart; model changes apply on the next build. Note: OpenRouter routing loses Anthropic prompt-caching and session-resume, so long (250-turn) builds run slower and cost more than the Claude-direct baseline.
 
 ---
 
@@ -194,9 +194,9 @@ Remove-Item env:ANTHROPIC_API_KEY, env:ANTHROPIC_BASE_URL, env:ANTHROPIC_AUTH_TO
 ```
 (A stale OS `ANTHROPIC_BASE_URL` breaks the default Claude-direct path the same way.)
 
-### OpenRouter build 400s on the model after saving in Settings
+### OpenRouter build 400s on the model
 
-The in-app Settings page model dropdown lists Claude-direct ids only. Saving it while in OpenRouter mode writes an Anthropic id into `CLAUDE_MODEL` while `ANTHROPIC_BASE_URL` still points at OpenRouter → 400. In OpenRouter mode, change the model by editing `.env.local`, not via Settings.
+The model slug doesn't match the provider. For OpenRouter use a vendor-prefixed slug (e.g. `anthropic/claude-sonnet-4.5`, `openai/gpt-5`); for Claude-direct use a plain Claude id (e.g. `claude-opus-4-7`). Set **Model** and **Provider Base URL** together (Settings page → Provider & Billing, or `.env.local`), and restart the dev server after any provider/key change.
 
 ### Keep your OpenRouter key safe
 

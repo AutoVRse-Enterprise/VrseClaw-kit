@@ -71,7 +71,7 @@ The console drives builds with the Claude Agent SDK, which reads `ANTHROPIC_BASE
 
 - **Opt in at install:** answer `y` to the "Use OpenRouter?" prompt and paste your `sk-or-...` key (default model `anthropic/claude-sonnet-4.5`, overridable at the prompt).
 - **Non-interactive:** `OPENROUTER_KEY=sk-or-... OPENROUTER_MODEL=anthropic/claude-sonnet-4.5 UNITY_PROJECT=... node setup.js`
-- **Switch later:** edit `<console_home>/.env.local` (see TEAMMATE-SETUP.md → "Switching billing modes after install").
+- **Switch later:** use the in-app **Settings page** (Provider & Billing: Base URL + API Key + Model) or edit `<console_home>/.env.local` (see TEAMMATE-SETUP.md → "Switching billing modes after install").
 
 Caveats: an OS-level `ANTHROPIC_*` env var **wins over `.env.local`** (clear it first — see TEAMMATE-SETUP troubleshooting), and OpenRouter routing loses Anthropic prompt-caching/session-resume, so long (250-turn) builds run slower and cost more. Claude-direct (the default) is the performance/cost baseline.
 

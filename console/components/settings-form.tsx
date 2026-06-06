@@ -3,38 +3,57 @@
 import { useState, useEffect } from 'react';
 import type { SettingsPayload } from '@/app/api/settings/route';
 
-const MODELS = [
-  { value: '',                  label: 'Default (Claude decides)' },
-  { value: 'claude-opus-4-7',   label: 'Claude Opus 4.7' },
-  { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-  { value: 'claude-haiku-4-5',  label: 'Claude Haiku 4.5' },
+// Suggestions for the model combo box. Free text is allowed — these are just
+// quick-picks. Claude-direct ids work as-is; OpenRouter slugs (vendor/model)
+// work when a Provider base URL + key are set below.
+const MODEL_SUGGESTIONS = [
+  'claude-opus-4-7',
+  'claude-sonnet-4-6',
+  'claude-haiku-4-5',
+  'anthropic/claude-sonnet-4.5',
+  'anthropic/claude-opus-4.1',
+  'openai/gpt-5',
+  'google/gemini-2.5-pro',
 ];
 
+// String-valued setting keys (excludes the GET-only ANTHROPIC_AUTH_TOKEN_SET flag).
+type FieldKey = Exclude<keyof SettingsPayload, 'ANTHROPIC_AUTH_TOKEN_SET'>;
+
+type SectionId = 'project' | 'provider' | 'model';
+
 interface Field {
-  key: keyof SettingsPayload;
+  key: FieldKey;
   label: string;
   description: string;
   placeholder: string;
-  type?: 'text' | 'number' | 'select';
-  options?: { value: string; label: string }[];
+  type?: 'text' | 'number' | 'combo' | 'password';
+  section: SectionId;
   required?: boolean;
   restart?: boolean; // requires server restart
 }
+
+const SECTIONS: { id: SectionId; title: string }[] = [
+  { id: 'project',  title: 'Project & Ports' },
+  { id: 'provider', title: 'Provider & Billing' },
+  { id: 'model',    title: 'Model' },
+];
 
 const FIELDS: Field[] = [
   {
     key: 'VRSEBOT_CWD',
     label: 'Unity Project Path',
-    description: 'Absolute path to the Unity project root. Claude Code runs in this directory. Change this when switching projects.',
+    description: 'Absolute path to the Unity project root. The agent runs in this directory. Change this when switching projects.',
     placeholder: 'C:/MyUnityProject',
+    section: 'project',
     required: true,
     restart: true,
   },
   {
     key: 'UNITY_MCP_SERVER_PATH',
     label: 'Unity MCP Server Path',
-    description: 'Absolute path to the unity-mcp-pro server index.js file. Required for Claude to control Unity.',
-    placeholder: 'C:/Users/you/Downloads/unity-mcp-pro/server/build/index.js',
+    description: 'Absolute path to the VrseBuilder MCP server src/index.js. Required for the agent to control Unity.',
+    placeholder: 'C:/…/vrsebuildersdk-unity-mcp-server/src/index.js',
+    section: 'project',
     restart: true,
   },
   {
@@ -43,6 +62,7 @@ const FIELDS: Field[] = [
     description: 'Port the WebSocket server listens on.',
     placeholder: '3001',
     type: 'number',
+    section: 'project',
     restart: true,
   },
   {
@@ -50,6 +70,7 @@ const FIELDS: Field[] = [
     label: 'WebSocket URL (browser)',
     description: 'WebSocket URL used by the browser to connect to the live event stream.',
     placeholder: 'ws://localhost:3001',
+    section: 'project',
     restart: true,
   },
   {
@@ -57,6 +78,7 @@ const FIELDS: Field[] = [
     label: 'Internal API URL',
     description: 'URL Next.js uses to reach the internal HTTP API (same machine, different port).',
     placeholder: 'http://localhost:3099',
+    section: 'project',
     restart: true,
   },
   {
@@ -65,22 +87,41 @@ const FIELDS: Field[] = [
     description: 'Port the internal HTTP API server binds to.',
     placeholder: '3099',
     type: 'number',
+    section: 'project',
+    restart: true,
+  },
+  {
+    key: 'ANTHROPIC_BASE_URL',
+    label: 'Provider Base URL',
+    description: 'Leave blank for Claude-direct (your Claude Code login). Set to https://openrouter.ai/api/v1 to route builds through OpenRouter, or any other Anthropic-compatible gateway.',
+    placeholder: '(blank = Claude-direct)  ·  https://openrouter.ai/api/v1',
+    section: 'provider',
+    restart: true,
+  },
+  {
+    key: 'ANTHROPIC_AUTH_TOKEN',
+    label: 'Provider API Key',
+    description: 'API key for the provider above (e.g. an OpenRouter sk-or-… key). Only needed when a Base URL is set. Stored in .env.local. Leave blank to keep the current key.',
+    placeholder: 'sk-or-v1-…',
+    type: 'password',
+    section: 'provider',
     restart: true,
   },
   {
     key: 'CLAUDE_MODEL',
-    label: 'Claude Model',
-    description: 'Model to use for builds. Leave as Default to let Claude Code choose.',
-    placeholder: '',
-    type: 'select',
-    options: MODELS,
+    label: 'Model',
+    description: 'Model id. Claude-direct: a Claude id (e.g. claude-opus-4-7). OpenRouter: a slug (e.g. anthropic/claude-sonnet-4.5, openai/gpt-5). Blank = provider default. Applies on the next build.',
+    placeholder: 'claude-opus-4-7  or  anthropic/claude-sonnet-4.5',
+    type: 'combo',
+    section: 'model',
   },
   {
     key: 'MAX_TURNS',
     label: 'Max Turns',
-    description: 'Maximum number of conversation turns per build. Increase for complex modules.',
+    description: 'Maximum number of conversation turns per build. Increase for complex modules. Applies on the next build.',
     placeholder: '100',
     type: 'number',
+    section: 'model',
   },
 ];
 
@@ -94,12 +135,18 @@ export default function SettingsForm() {
     INTERNAL_API_PORT: '3099',
     CLAUDE_MODEL: '',
     MAX_TURNS: '100',
+    ANTHROPIC_BASE_URL: '',
+    ANTHROPIC_AUTH_TOKEN: '',
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverMsg, setServerMsg] = useState<string | null>(null);
+
+  // Whether a provider key is currently stored (the secret itself is never sent
+  // to the browser). Drives the "leave blank to keep current" hint.
+  const authTokenSet = values.ANTHROPIC_AUTH_TOKEN_SET === true;
 
   useEffect(() => {
     fetch('/api/settings')
@@ -108,7 +155,7 @@ export default function SettingsForm() {
       .catch(() => setLoading(false));
   }, []);
 
-  function handleChange(key: keyof SettingsPayload, val: string) {
+  function handleChange(key: FieldKey, val: string) {
     setValues((prev) => ({ ...prev, [key]: val }));
     setSaved(false);
     setServerMsg(null);
@@ -141,10 +188,6 @@ export default function SettingsForm() {
     }
   }
 
-  const needsRestart = FIELDS.filter((f) => f.restart).some(
-    (f) => values[f.key] !== undefined
-  );
-
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
       {loading ? (
@@ -157,53 +200,46 @@ export default function SettingsForm() {
         </div>
       ) : (
         <>
-          {/* ── Path & ports ─────────────────────────────────────────── */}
-          <section>
-            <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-4">
-              Project &amp; Ports
-            </h2>
-            <div className="space-y-5">
-              {FIELDS.filter((f) => f.restart).map((field) => (
-                <FieldRow
-                  key={field.key}
-                  field={field}
-                  value={values[field.key] ?? ''}
-                  onChange={(v) => handleChange(field.key, v)}
-                />
-              ))}
-            </div>
-          </section>
+          {/* shared suggestion list for the model combo box */}
+          <datalist id="vrse-model-suggestions">
+            {MODEL_SUGGESTIONS.map((m) => <option key={m} value={m} />)}
+          </datalist>
 
-          {/* ── Claude options ────────────────────────────────────────── */}
-          <section>
-            <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-4">
-              Claude Options
-            </h2>
-            <div className="space-y-5">
-              {FIELDS.filter((f) => !f.restart).map((field) => (
-                <FieldRow
-                  key={field.key}
-                  field={field}
-                  value={values[field.key] ?? ''}
-                  onChange={(v) => handleChange(field.key, v)}
-                />
-              ))}
-            </div>
-          </section>
+          {SECTIONS.map((section) => {
+            const fields = FIELDS.filter((f) => f.section === section.id);
+            if (fields.length === 0) return null;
+            return (
+              <section key={section.id}>
+                <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-4">
+                  {section.title}
+                </h2>
+                <div className="space-y-5">
+                  {fields.map((field) => (
+                    <FieldRow
+                      key={field.key}
+                      field={field}
+                      value={values[field.key] ?? ''}
+                      authTokenSet={authTokenSet}
+                      onChange={(v) => handleChange(field.key, v)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
 
           {/* ── Restart warning ───────────────────────────────────────── */}
-          {needsRestart && (
-            <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-900/20 border border-amber-800/50 text-xs text-amber-300">
-              <svg className="h-4 w-4 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-              </svg>
-              <span>
-                Changes to <strong>ports and project path</strong> require restarting the dev server{' '}
-                (<code className="bg-amber-900/40 px-1 rounded">Ctrl+C</code> then{' '}
-                <code className="bg-amber-900/40 px-1 rounded">npm run dev</code>) to take effect.
-              </span>
-            </div>
-          )}
+          <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-900/20 border border-amber-800/50 text-xs text-amber-300">
+            <svg className="h-4 w-4 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+            <span>
+              <strong>Project, port, and provider/key</strong> changes need a dev-server restart{' '}
+              (<code className="bg-amber-900/40 px-1 rounded">Ctrl+C</code> then{' '}
+              <code className="bg-amber-900/40 px-1 rounded">npm run dev</code>) to take effect.{' '}
+              Model &amp; max-turns apply on the next build automatically.
+            </span>
+          </div>
 
           {/* ── Error ─────────────────────────────────────────────────── */}
           {error && (
@@ -257,13 +293,21 @@ export default function SettingsForm() {
 function FieldRow({
   field,
   value,
+  authTokenSet,
   onChange,
 }: {
   field: Field;
   value: string;
+  authTokenSet: boolean;
   onChange: (v: string) => void;
 }) {
   const baseInput = 'w-full bg-[#0d0d1a] border border-slate-700 rounded-lg px-4 py-2.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all';
+
+  // The provider key field never round-trips the secret; show a hint instead.
+  const placeholder =
+    field.key === 'ANTHROPIC_AUTH_TOKEN' && authTokenSet
+      ? '•••••••••••• (a key is set — leave blank to keep it)'
+      : field.placeholder;
 
   return (
     <div>
@@ -277,22 +321,32 @@ function FieldRow({
         )}
       </label>
 
-      {field.type === 'select' ? (
-        <select
+      {field.type === 'combo' ? (
+        <input
+          type="text"
+          list="vrse-model-suggestions"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          autoComplete="off"
           className={baseInput}
-        >
-          {field.options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
+        />
+      ) : field.type === 'password' ? (
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          className={baseInput}
+        />
       ) : (
         <input
           type={field.type === 'number' ? 'number' : 'text'}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
+          placeholder={placeholder}
           required={field.required}
           className={baseInput}
         />
