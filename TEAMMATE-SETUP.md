@@ -7,10 +7,11 @@ Follow these steps in order. Total time: ~30 min on a clean machine.
 Install these first. The setup script will fail if any are missing.
 
 - **Node.js 18+** — https://nodejs.org
+- **Git / GitHub Desktop** — to clone the two MCP repos (Step 3).
 - **Unity 2021.3 LTS or later** — via Unity Hub
 - **Claude Code CLI** — https://claude.com/claude-code, logged in to an account with `claude-opus-4-7` access
-- **Git** — https://git-scm.com
 - **Your Unity project must already have the VRseBuilder SDK installed** at `<unity-project>/Assets/VRseBuilder/_Core/`
+- **GitHub access to the AutoVRse-Enterprise org.** If it enforces SAML SSO, authorise your SSH key / token first.
 
 ## Step 1 — Fix PowerShell execution policy (Windows)
 
@@ -31,24 +32,42 @@ Unity 2022.3+ doesn't ship this by default and the MCP plugin needs it.
 5. Wait ~30 sec for import to finish.
 6. **Close Unity completely** (File → Exit).
 
-## Step 3 — Clone and install the kit
+## Step 3 — Clone the two MCP repos (you own these)
+
+These are **your** working copies — you'll edit and commit MCP changes here in GitHub Desktop. Clone both somewhere you'll keep them (e.g. `D:\VrseClaw\`), and check out `features/bharathan`:
+
+**GitHub Desktop:** File → Clone repository → URL → paste each URL below → Clone. Then Branch → `features/bharathan`.
+
+**CLI:**
+```powershell
+cd D:\VrseClaw
+git clone https://github.com/AutoVRse-Enterprise/vrsebuildersdk-unity-mcp-server.git
+git clone https://github.com/AutoVRse-Enterprise/VRseBuilderSDK-mcp-plugin.git
+cd vrsebuildersdk-unity-mcp-server ; git checkout features/bharathan ; cd ..
+cd VRseBuilderSDK-mcp-plugin       ; git checkout features/bharathan ; cd ..
+```
+
+`setup.js` only reads/links these — it never changes their git state. (It does run `npm install` in the server clone, which only touches the gitignored `node_modules/`.)
+
+## Step 4 — Clone and install the kit
 
 ```powershell
-cd D:\          # or wherever you want it
+cd D:\VrseClaw
 git clone https://github.com/AutoVRse-Enterprise/VrseClaw-kit.git
 cd VrseClaw-kit
 node setup.js
 ```
 
-Answer the three prompts:
+Answer the four prompts:
 
 - **CONSOLE_HOME** → press Enter (use default)
 - **UNITY_PROJECT** → full absolute path to your Unity project (e.g. `D:\MyProject`)
-- **MCP_SERVER** → press Enter (use default)
+- **MCP server clone** → path to your `vrsebuildersdk-unity-mcp-server` clone from Step 3
+- **MCP plugin clone** → path to your `VRseBuilderSDK-mcp-plugin` clone from Step 3
 
-The script installs skills, the console, the MCP server + its dependencies, Unity plugin, and editor helpers. Expected end summary: 41 skills, 16 helpers, 33 MCP files, deps installed, 0 errors.
+The script installs skills, the console, runs `npm install` in your server clone, junctions your plugin clone into the Unity project's `Packages/`, installs the editor helpers, and writes a `.mcp.json` + `.claude/settings.local.json` into your Unity project. Expected end summary: 40+ skills, 16 helpers, server deps installed, plugin junctioned (live), 0 errors.
 
-## Step 4 — Install console dependencies
+## Step 5 — Install console dependencies
 
 ```powershell
 cd console
@@ -57,17 +76,13 @@ npm install
 
 Takes 2-5 min.
 
-## Step 5 — Open Unity and verify the plugin compiled
+## Step 6 — Open Unity and verify the plugin compiled
 
 1. Open Unity Hub → open your project. Wait for it to finish loading.
-2. **Window → General → Console**. With all three filter icons (Info `(i)`, Warning `⚠`, Error `❌`) **enabled** (highlighted), look for:
-   - ✅ `[MCP] Unity MCP Pro plugin initialized`
-3. **Window → Unity MCP Pro** — opens a status window. Expected: **"Waiting for MCP server..."** (yellow). This is correct — it just means the console isn't running yet.
-4. Top menubar → confirm **VRseBatch → Run Batch Tasks** exists (proves editor helpers compiled).
+2. **Window → General → Console**. With all three filter icons (Info `(i)`, Warning `⚠`, Error `❌`) **enabled**, look for the AnkleBreaker.UnityMCP init line.
+3. Top menubar → confirm **VRseBatch → Run Batch Tasks** exists (proves editor helpers compiled).
 
-If any of these fail, see Troubleshooting below.
-
-## Step 6 — Start the web console
+## Step 7 — Start the web console
 
 In a new PowerShell window (leave Unity open):
 
@@ -86,20 +101,24 @@ Wait until you see all four lines:
 [1] [WsServer] WebSocket server listening on port 3001
 ```
 
-## Step 7 — Confirm MCP is connected
-
-Within ~5 seconds of step 6, the **Unity MCP Pro** window in Unity should flip from "Waiting for MCP server..." to **"Connected (1 session)"** (green).
-
-If it doesn't, see Troubleshooting → "MCP stays Waiting."
-
 ## Step 8 — Open the web console
 
 1. Browser → `http://localhost:3000`
 2. Click **Enter Console**.
 3. Click **New Project** or **Existing Project**.
-4. Run a build. The agent should be able to call MCP tools like `screenshot` and `scan_enhanced`.
+4. Run a build. The console spawns the MCP server from your clone; the agent gets the `mcp__vrsebuilder__*` tools.
 
 You're done.
+
+---
+
+## Editing the MCP later
+
+Because the kit **wires** to your clones instead of copying them:
+
+- **Server edits:** change code in your `vrsebuildersdk-unity-mcp-server` clone → restart `npm run dev` (the console re-spawns the server). Done.
+- **Plugin edits:** change code in your `VRseBuilderSDK-mcp-plugin` clone → Unity picks it up automatically (the `Packages/anklebreaker-unity-mcp` junction points straight at your clone). Just let Unity recompile.
+- Commit/push both clones in GitHub Desktop like any normal repo.
 
 ---
 
@@ -109,39 +128,37 @@ You're done.
 
 Skipped Step 1. Run it now and retry.
 
+### `MCP server clone not found` / `MCP plugin clone not found` from setup.js
+
+You haven't cloned the MCP repos (Step 3), or you gave the wrong path. Clone them and re-run, pointing the prompts at the clone directories.
+
 ### `VRseBuilder SDK not found` from setup.js
 
 Your Unity project doesn't have `Assets/VRseBuilder/_Core/`. Install VRseBuilder first.
 
-### Unity Console is empty (no `[MCP]` message)
+### Couldn't clone the AutoVRse-Enterprise repos
+
+The org may require SAML SSO authorisation on your SSH key / token. Visit https://github.com/AutoVRse-Enterprise, authorise, then retry. Verify access with:
+```powershell
+git ls-remote https://github.com/AutoVRse-Enterprise/vrsebuildersdk-unity-mcp-server.git
+```
+
+### setup.js says the plugin was "copied (snapshot)" instead of "junctioned"
+
+Your filesystem blocked the symlink, so it fell back to a copy — plugin edits won't reach Unity until you re-run setup.js. On Windows, junctions normally need no admin; check the Unity project isn't on a network/mapped drive that disallows links.
+
+### Unity Console is missing the AnkleBreaker.UnityMCP init line
 
 Newtonsoft.Json missing. Go back to Step 2.
 
-### Unity MCP Pro window stays on "Waiting for MCP server..."
+### Build hangs at "Waiting for MCP server"
 
 The MCP server's dependencies didn't install. Run:
-
 ```powershell
-cd D:\VrseClaw\VrseClaw-kit\unity-mcp-pro\server
+cd <your vrsebuildersdk-unity-mcp-server clone>
 npm install
 ```
-
-Then `Ctrl+C` the `npm run dev` window and re-run `npm run dev`. Should connect within 3 sec.
-
-### `SQLITE_ERROR: no such column: parent_build_id`
-
-Old kit version. Update:
-
-```powershell
-cd D:\VrseClaw\VrseClaw-kit
-git pull
-```
-
-Then re-run `npm run dev`.
-
-### `Internal API unreachable: fetch failed` in browser
-
-The `[1]` ts-node server crashed. Look at the `npm run dev` terminal for the actual error message (scroll up). Most common: it's the SQLITE error above, or a missing path in `.env.local`.
+Then `Ctrl+C` the `npm run dev` window and re-run `npm run dev`.
 
 ### Build hangs at "Pipeline incomplete"
 
@@ -149,4 +166,4 @@ Claude Code not logged in or account lacks `claude-opus-4-7` access. Run `claude
 
 ### To re-run setup.js cleanly later
 
-Just run it again — it's idempotent. Any overwritten file gets a `.pre-vrse-install.bak` sibling.
+Just run it again — it's idempotent. Any overwritten file gets a `.pre-vrse-install.bak` sibling. Your MCP clones are left untouched.

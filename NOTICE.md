@@ -1,19 +1,20 @@
-# Third-party components bundled in this distribution
+# Third-party components referenced by this distribution
 
-This kit bundles or depends on the following third-party components. Their
-licenses and credits are preserved below.
+This kit references the following third-party components. Most are NOT bundled
+— `setup.js` installs them from their upstream sources at install time.
 
-## Unity MCP Pro
+## VrseBuilder MCP server + Unity plugin
 
-- **Location in this repo:** `unity-mcp-pro/`
-- **Purpose:** MCP server + Unity Editor plugin that lets Claude Code drive
-  Unity scenes via the Model Context Protocol over WebSocket.
-- **Redistribution:** Permitted per the project owner of this kit.
-- **Upstream:** See `unity-mcp-pro/README.md` and `unity-mcp-pro/INSTALL.md`
-  for the original project documentation.
-
-If a `LICENSE` is added by the upstream project in the future, its text should
-be preserved verbatim in `unity-mcp-pro/LICENSE` and referenced here.
+- **NOT bundled and NOT cloned by this kit.** Each teammate clones and owns
+  these two AutoVRse-Enterprise repos themselves (so they can edit + commit
+  them in GitHub Desktop):
+  - Server: https://github.com/AutoVRse-Enterprise/vrsebuildersdk-unity-mcp-server
+  - Plugin: https://github.com/AutoVRse-Enterprise/VRseBuilderSDK-mcp-plugin
+- `setup.js` only **wires** the kit to the local clones (console spawns the
+  server's `src/index.js`; the plugin is junctioned into the Unity project's
+  `Packages/`). The collaboration branch is `features/bharathan`.
+- Both repos derive from the AnkleBreaker `unity-mcp-server` / `unity-mcp-plugin`
+  upstream (see each repo's `LICENSE`).
 
 ## VRseBuilder SDK
 

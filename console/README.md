@@ -24,7 +24,7 @@ The backend spawns Claude Code sessions programmatically using `@anthropic-ai/cl
 - **Node.js 20+**
 - **Claude Pro plan** with OAuth credentials configured for `claude-agent-sdk`
 - **VRseBot Unity project** at `C:/VrseBot` (or override via `VRSEBOT_CWD` env var)
-- Unity editor open with the MCP server running (`unity-mcp-pro`)
+- Unity editor open with the VrseBuilder MCP plugin loaded (server key `vrsebuilder`, tool prefix `mcp__vrsebuilder__*`)
 
 ---
 

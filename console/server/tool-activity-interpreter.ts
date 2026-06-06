@@ -85,14 +85,42 @@ function extractTextFromContent(content: unknown): string {
   return '';
 }
 
+// ── Tool name normalization ───────────────────────────────────────────────────
+//
+// VrseBuilder MCP renamed the unity-mcp-pro tools with a `unity_` prefix. Map the
+// new names back to the legacy labels this interpreter already understands so the
+// activity feed keeps rendering cards post-migration. Unknown names pass through
+// unchanged (legacy bare names still match directly).
+const TOOL_NAME_ALIASES: Record<string, string> = {
+  unity_gameobject_create: 'add_gameobject',
+  unity_gameobject_duplicate: 'duplicate_gameobject',
+  unity_gameobject_reparent: 'move_gameobject',
+  unity_gameobject_set_transform: 'set_transform',
+  unity_gameobject_delete: 'delete_gameobject',
+  unity_component_add: 'add_component',
+  unity_execute_menu_item: 'execute_menu_item',
+  unity_scene_save: 'save_scene',
+  unity_scene_open: 'open_scene',
+  unity_search_all_loaded_scenes: 'find_gameobjects',
+  unity_gameobject_components: 'get_components',
+  unity_get_compilation_errors: 'get_compilation_errors',
+  unity_screenshot_inline: 'get_editor_screenshot',
+};
+
+/** Strip the MCP server prefix and resolve VrseBuilder MCP aliases to legacy names. */
+function normalizeToolName(toolName: string): string {
+  const stripped = toolName.replace(/^mcp__[^_]+__/, '').replace(/^mcp__[^_]+_/, '');
+  return TOOL_NAME_ALIASES[stripped] ?? stripped;
+}
+
 // ── Tool call → activity (fires immediately, before result) ───────────────────
 
 export function interpretToolCall(
   toolName: string,
   toolInput: Record<string, unknown>
 ): ActivityItem | null {
-  // Strip MCP server prefix (e.g., "mcp__unity-mcp-pro__get_hierarchy" → "get_hierarchy")
-  const name = toolName.replace(/^mcp__[^_]+__/, '').replace(/^mcp__[^_]+_/, '');
+  // Resolve "mcp__unity-mcp-pro__unity_scene_open" → "open_scene" (alias-aware).
+  const name = normalizeToolName(toolName);
 
   switch (name) {
     // ── Object creation ──
@@ -301,6 +329,35 @@ export function interpretToolCall(
         metadata: { op: 'refresh-assets' },
       });
 
+    // ── SDK built-in file/skill tools (matter for storyboard generation, where there
+    //    are no Unity ops — otherwise the activity feed would sit empty all session) ──
+    case 'Write': {
+      const path = toolInput.file_path ?? toolInput.path ?? toolInput.filePath;
+      return item('file-op', `Wrote ${basename(path)}`, {
+        detail: shortPath(path),
+        toolName: name,
+        metadata: { op: 'write', path },
+      });
+    }
+
+    case 'Edit':
+    case 'MultiEdit': {
+      const path = toolInput.file_path ?? toolInput.path ?? toolInput.filePath;
+      return item('file-op', `Edited ${basename(path)}`, {
+        detail: shortPath(path),
+        toolName: name,
+        metadata: { op: 'edit', path },
+      });
+    }
+
+    case 'Skill': {
+      const skill = toolInput.skill ?? toolInput.name ?? toolInput.command;
+      return item('file-op', `Skill: ${String(skill ?? 'skill')}`, {
+        toolName: name,
+        metadata: { op: 'skill' },
+      });
+    }
+
     // ── Wait-for-result tools (handled in interpretToolResult) ──
     case 'get_editor_screenshot':
     case 'get_game_screenshot':
@@ -324,11 +381,23 @@ export function interpretToolResult(
   toolInput: Record<string, unknown>,
   rawContent: unknown
 ): ActivityItem | null {
-  const name = toolName.replace(/^mcp__[^_]+__/, '').replace(/^mcp__[^_]+_/, '');
+  const name = normalizeToolName(toolName);
 
   // ── Screenshots ──
   if (name === 'get_editor_screenshot' || name === 'get_game_screenshot') {
-    const imageData = extractImageFromContent(rawContent);
+    let imageData = extractImageFromContent(rawContent);
+    // unity_screenshot_inline returns base64 inside JSON text ({ image, mimeType })
+    // rather than an MCP image content block — extract it from the text payload.
+    if (!imageData) {
+      const text = extractTextFromContent(rawContent);
+      if (text) {
+        try {
+          const root = JSON.parse(text) as { data?: { image?: unknown }; image?: unknown };
+          const parsed = root?.data ?? root;
+          if (typeof parsed.image === 'string') imageData = parsed.image;
+        } catch { /* not JSON — leave null */ }
+      }
+    }
     const caption   = name === 'get_game_screenshot' ? 'Game View' : 'Scene View';
 
     // Skip if image is suspiciously large (>800KB base64 ≈ 600KB binary)
@@ -392,11 +461,17 @@ export function interpretToolResult(
   // ── Hierarchy search ──
   if (name === 'find_gameobjects') {
     const text  = extractTextFromContent(rawContent);
-    const query = String(toolInput.query ?? toolInput.name ?? toolInput.filter ?? '');
+    const query = String(toolInput.name_pattern ?? toolInput.query ?? toolInput.name ?? toolInput.filter ?? '');
     let count   = 0;
     try {
-      const parsed = JSON.parse(text);
+      const root = JSON.parse(text);
+      // VrseBuilder MCP wraps payloads as { success, data: {...} }; unwrap it.
+      const parsed = root?.data ?? root;
+      // unity_search_all_loaded_scenes returns { returned, matches: [...] };
+      // unity-mcp-pro returned a bare array or { count }.
       count = Array.isArray(parsed) ? parsed.length
+            : typeof parsed?.returned === 'number' ? parsed.returned
+            : Array.isArray(parsed?.matches) ? parsed.matches.length
             : typeof parsed?.count === 'number' ? parsed.count
             : 0;
     } catch { /* */ }
@@ -412,12 +487,19 @@ export function interpretToolResult(
   if (name === 'get_compilation_errors') {
     const text = extractTextFromContent(rawContent);
     let errors: unknown[] = [];
+    let count = 0;
     try {
-      const parsed = JSON.parse(text);
-      errors = Array.isArray(parsed) ? parsed : [];
+      const root = JSON.parse(text);
+      // VrseBuilder MCP wraps payloads as { success, data: {...} }; unwrap it.
+      const parsed = root?.data ?? root;
+      // unity_get_compilation_errors returns { totalErrors, entries: [...] };
+      // unity-mcp-pro returned a bare array.
+      errors = Array.isArray(parsed) ? parsed
+             : Array.isArray(parsed?.entries) ? parsed.entries
+             : [];
+      count = typeof parsed?.totalErrors === 'number' ? parsed.totalErrors : errors.length;
     } catch { /* */ }
 
-    const count = errors.length;
     if (count === 0) {
       return item('stats', 'Compilation: No Errors', {
         toolName: name,

@@ -16,7 +16,7 @@ Check if the dev scene already has converted objects under `QueryObjects` (e.g.,
 
 ### Resuming an Existing Build (new session, scene already set up)
 If the dev scene is already built and you just need to append a chapter or fix the Story JSON, skip Steps 0–4 and start here:
-1. **Check `LastGOQIds.json` is for THIS module** — the file is shared across all modules. If `generatedAt` is empty or the IDs look wrong (e.g., LOTO objects), run `execute_menu_item("VRseTemp/Data/Clear LastGOQIds.json")` first.
+1. **Check `LastGOQIds.json` is for THIS module** — the file is shared across all modules. If `generatedAt` is empty or the IDs look wrong (e.g., LOTO objects), run `unity_execute_menu_item("VRseTemp/Data/Clear LastGOQIds.json")` first.
 2. Read `Assets/Editor/LastGOQIds.json` → restore ID_MAP instantly (no log parse needed)
 3. If the file is empty or stale → run `VRseTemp/Log Module GOQ IDs` to regenerate it, then read
 4. Proceed directly to Step 5 (ID verification) or Step 6 (Story JSON) as needed
@@ -34,7 +34,7 @@ When appending chapters to an existing module (not starting from scratch):
 
 ## Rules
 
-- **CRITICAL: Your very first action — before ANY tool call including Read or find_gameobjects — MUST be TodoWrite with ALL of the following tasks listed as pending:**
+- **CRITICAL: Your very first action — before ANY tool call including Read or unity_search_all_loaded_scenes — MUST be TodoWrite with ALL of the following tasks listed as pending:**
   - Step 0: Pre-flight check
   - Step 1: Parse spec / storyboard
   - Step 2: Scene setup (open dev + art scenes)
@@ -48,15 +48,28 @@ When appending chapters to an existing module (not starting from scratch):
   **Object conversion is NOT the end of the pipeline — you MUST reach Step 6 (Story JSON) for the build to be considered complete.**
 - **CRITICAL: Story JSON is generated ONLY via `Assets/Editor/build_story.py`.** The script reads `Assets/Editor/BuildContext.json` (skeleton + paths, written by pre-build), `Assets/Editor/LastGOQIds.json` (ID_MAP), and `Assets/Editor/build_moments.json` (the per-build moment table you write in Step 6). Reading prior-build Story JSON files under `_Backups/` for shape lookup is **BANNED** — the framework's `skeleton-guide.md` and the script's emitter tables are the only canonical source. If the script halts because a storyboard introduced an unknown action/trigger keyword, follow the **HALT-or-extend protocol**: add the new keyword to BOTH `.claude/skills/vrse-module-pipeline/templates/skeleton-guide.md` and `Assets/Editor/build_story.py`'s `ACTION_EMITTERS` / `TRIGGER_EMITTERS`, then re-run. Never inline action shapes ad-hoc.
 - **NEVER batch dependent operations** — if step N needs step N-1's result, run sequentially. For partial batch failure handling, see `batching-vrse-mcp-operations` skill.
-- `refresh_asset_db` → any script usage must be sequential (domain reload + reconnect wait)
-- `set_transform` position/rotation/scale = strings `"x,y,z"` not arrays
-- Use `execute_menu_item` — never `execute_editor_script` (Windows path-too-long)
-- `add_gameobject` with `type: primitive` has NO mesh — use `execute_menu_item("GameObject/3D Object/Cube")` for geometry
+- `unity_execute_menu_item("Assets/Refresh")` → any script usage must be sequential (domain reload + reconnect wait)
+- `unity_gameobject_set_transform` position/rotation/scale = `{x,y,z}` objects (NOT strings, NOT arrays)
+- Use `unity_execute_menu_item` — never `unity_execute_code` for menu operations (Roslyn compile overhead)
+- `unity_gameobject_create` primitives are capitalized: `primitiveType: "Cube"|"Sphere"|"Capsule"|"Cylinder"|"Plane"|"Quad"|"Empty"`. For an empty GameObject use `"Empty"` (capital E) or omit `primitiveType`. To get real geometry use `unity_execute_menu_item("GameObject/3D Object/Cube")`.
 - Append per-object `[MenuItem]` entries to `Assets/Editor/TempVRseConverter.cs` below the `// === GENERATED MENU ITEMS BELOW ===` marker — never rewrite the helpers above it
 - **Two scenes:** Art scene (loaded additively, contains meshes) + Dev scene (VRse framework objects). Duplication flows art→dev.
+- **Spatial-task preference (placepoints + spawn points without markers).** When the storyboard or user request says "placepoint where the user drops X into Y" / "placepoint on top of Y" / "spawn point facing/near Y", the **first instinct must be the spatial task type**, not the marker-based legacy task:
+
+  | Intent | Task type | Required fields |
+  |---|---|---|
+  | "Place X on top of surface Y" | `create_placepoint_spatial` | `on: Y`, `allows: X` |
+  | "Place X inside container Y" | `create_placepoint_spatial` | `inside: Y`, `allows: X` |
+  | "Spawn point near interactables A, B, ..." | `create_teleport_target` | `near: "A,B,..."` |
+  | "Legacy placepoint with `<name>_PP` art marker" | `create_placepoint` | marker exists in art scene |
+  | "Legacy spawn point with `<name>_SP` art marker" | `create_spawn_point` | marker exists in art scene |
+
+  The spatial tasks read the target's world transform via Unity's `FindByName` (which crosses additively-loaded scenes), then compute position + rotation + collider size with no manual coordinate work. Falling back to `create_placepoint` with a guessed `position` field — or worse, parsing the art scene `.unity` YAML to compute a transform chain by hand — is a **process failure**. Those legacy paths exist only for modules with pre-placed `_PP`/`_SP` markers.
+
+- **Additive art scene is mandatory for spatial tasks.** Run `VRseTemp/Scene/Load Art Scene Additive` before `VRseBatch/Run Batch Tasks` whenever the batch contains `create_placepoint_spatial` or `create_teleport_target`. MCP's `unity_search_all_loaded_scenes` does NOT see additively-loaded scenes — this is a known tool limitation. If you check existence via that tool and it returns 0, that does NOT mean the object is missing — the algorithm's C# `FindByName` will still find it. Do not abandon the spatial task because MCP says the target isn't there; load the art scene, run the batch, trust the C# resolver.
 - **`pivot` type ALWAYS uses `DuplicateAndSetupGrabbable` — NEVER `DuplicateFromArtScene`**. `DuplicateFromArtScene` produces a raw mesh+GOQ only (no Rigidbody, no grabbable stack). Pivot = full grabbable conversion + `MetaXRPivotRotateLimiter`. This is the most common mistake — double-check every pivot C# menu item.
-- **Verify system object names exactly before writing Story JSON** — system objects like the timer and SFX player live under `#h2 Vrse System`. Always run `find_gameobjects` to confirm the exact name. In this project: timer = `CountDownTimer` (capital D), SFX = `SFXPlayer`. Never assume lowercase.
-- **SFXPlayer `_audioSource` must be wired** — after scene build, run `get_components` on the SFXPlayer GameObject and confirm `_audioSource` is not null. If null, add a `[MenuItem]` fix using reflection or SerializedObject to wire it.
+- **Verify system object names exactly before writing Story JSON** — system objects like the timer and SFX player live under `#h2 Vrse System`. Always run `unity_search_all_loaded_scenes` to confirm the exact name. In this project: timer = `CountDownTimer` (capital D), SFX = `SFXPlayer`. Never assume lowercase.
+- **SFXPlayer `_audioSource` must be wired** — after scene build, run `unity_gameobject_components` on the SFXPlayer GameObject and confirm `_audioSource` is not null. If null, add a `[MenuItem]` fix using reflection or SerializedObject to wire it.
 - **All converted interactables start disabled** — `DuplicateAndSetupGrabbable` / `DuplicateAndSetupTouchable` (and `*FromArt` variants) automatically set `enableOnStart = false` on the `MetaXRBaseItem` component. Objects must be spawned via Story JSON `Objects.Spawn` — do NOT manually set `enableOnStart = true`.
 - **Logical name = vrse_name = dev-scene name = JSON Query value** (the **naming axis**). The pipeline enforces this single axis throughout: the dev-scene wrapper is always renamed to the logical name (= the spec's `vrse_name`, which is auto-set to the logical name written in the storyboard's `## Objects` line). Only the art prefab (`source_object`) is allowed to differ — the converter bridges that gap by renaming the duplicate. All children derive from the wrapper name via the suffix convention below.
 
@@ -71,11 +84,13 @@ When appending chapters to an existing module (not starting from scratch):
   | **PlacePoint** | `VrseName_PlacePoint` or `VrseName_PP` | `BananaCover_PP` | `_PP` for art markers, `_PlacePoint` for dev objects |
   | **Spawn Point** | `SP_Name` or `Name_SP` | `Detector_SP` | Teleport destination |
 
-  **Common prefixes from art scenes:**
+  **Common prefixes from art scenes (CONVENTION ONLY — NOT required):**
   - `GRB_*` = Grabbable object (mesh + interactive wrapper)
   - `*_PP` = PlacePoint art marker (empty GO at target position)
   - `*_SP` or `SP_*` = Spawn/teleport point
   - `*_U_SP` = Unit/SharedPlatform variant suffix (preserve as-is from art)
+
+  > These prefixes are a human-readability convention, **not** a build requirement. The executor (`VRseBatchSetup.cs`) resolves every object by its EXACT `source_object` name + the storyboard's `(type)` — it never branches on a prefix. The Art Object Registry scan below lists **all** art objects regardless of naming, so untagged art scenes are fully supported. (`_PP`/`_SP` markers remain optional fallbacks for the *legacy* marker-based placepoint/spawn tasks; the spatial variants need no marker.) Do not HALT or warn merely because art objects lack a prefix.
 
   **When `source_object` ≠ logical name:** The first param to `DuplicateAndSetupGrabbable` is the art scene name (source), the second is the logical name (= vrse_name). The mesh child will be `LogicalName_Mesh`, NOT `SourceName_Mesh`. Step 4's naming-axis verification HALTs if the wrapper does not end up with the logical name after conversion.
 
@@ -114,20 +129,20 @@ If a `<scene>` block is present in the prompt it takes precedence (backwards com
    { "artScene": "Assets/Training/Art/.../Scene.unity", "devScene": "Assets/StudioProjects/.../Dev.unity" }
    ```
    Use `create_script` or write the file directly — this tells the generic scene loaders which scenes to use.
-2. `open_scene` the dev scene (Single mode — correct)
-3. Load art scene **additively** via: `execute_menu_item("VRseTemp/Scene/Load Art Scene Additive")`
-   - **⚠️ NEVER use `open_scene` for the art scene — MCP has no additive mode, it REPLACES the dev scene**
+2. `unity_scene_open` the dev scene (Single mode — correct)
+3. Load art scene **additively** via: `unity_execute_menu_item("VRseTemp/Scene/Load Art Scene Additive")`
+   - **⚠️ NEVER use `unity_scene_open` for the art scene — MCP has no additive mode, it REPLACES the dev scene**
    - The menu item reads the path from `BuildConfig.json` and loads additively
-   - To unload later: `execute_menu_item("VRseTemp/Scene/Unload Art Scene")`
-4. `get_editor_screenshot` — **📸 Screenshot 1 of 3: Scene Load** — captures both scenes loaded
+   - To unload later: `unity_execute_menu_item("VRseTemp/Scene/Unload Art Scene")`
+4. `unity_screenshot_inline` — **📸 Screenshot 1 of 3: Scene Load** — captures both scenes loaded
 
 > **Screenshot budget: exactly 3 per full build.** Screenshots are cheap (~1,500 tokens each via vision, not raw base64), but still keep to these 3 fixed milestones only — never add extra per-object screenshots.
 
 Run BEFORE any object creation:
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "get_hierarchy" },
-  { "method": "save_scene" }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_scene_hierarchy" },
+  { "method": "unity_scene_save" }
 ]}}
 ```
 
@@ -144,7 +159,7 @@ For new modules with `hierarchy: type_based` in YAML spec, create the type-based
 
 **Art scene object discovery (CRITICAL — do this BEFORE writing any converter code):**
 
-> **⚠️ `find_gameobjects` only searches the active (dev) scene — it CANNOT find objects in additively loaded scenes.** You MUST use a C# helper to scan across all loaded scenes.
+> **⚠️ `unity_search_all_loaded_scenes` only searches the active (dev) scene — it CANNOT find objects in additively loaded scenes.** You MUST use a C# helper to scan across all loaded scenes.
 
 Write a temporary `[MenuItem]` in `TempVRseConverter.cs` that lists all GameObjects in the art scene:
 ```csharp
@@ -170,9 +185,9 @@ Run this ONCE after loading scenes. From the output, build an **Art Object Regis
 |---|---|---|
 | Zero `[ART]` lines in console | Art scene not loaded or wrong scene name in BuildConfig.json | Verify `BuildConfig.json` `artScene` path matches the actual file, then re-run `VRseTemp/Scene/Load Art Scene Additive` |
 | Objects found but none match spec `source_object` names | Art scene variant mismatch (e.g., wrong LOD version or region variant) | List the actual object names from the scan output and ask the user which art scene to use |
-| Compilation error on scan helper | Syntax issue in the `ListArtSceneObjects` method | Check console for the exact error, fix the C# method, run `refresh_asset_db`, then retry |
+| Compilation error on scan helper | Syntax issue in the `ListArtSceneObjects` method | Check console for the exact error, fix the C# method, run `unity_execute_menu_item("Assets/Refresh")`, then retry |
 
-**Source object verification (CRITICAL — using Art Object Registry, NOT find_gameobjects):**
+**Source object verification (CRITICAL — using Art Object Registry, NOT unity_search_all_loaded_scenes):**
 For each `source_object` in the spec, check the Art Object Registry:
 - If source found → ✅ proceed
 - If source NOT found → **HALT** with error: `"Source object 'X' not found in art scene '{artSceneName}'. Check exact name in the Art Object Registry output above."`
@@ -200,9 +215,9 @@ For each `source_object` in the spec, check the Art Object Registry:
 
 **Clean slate check (prevents stale objects from prior cancelled builds):**
 Check if `QueryObjects` already has converted objects (with `MetaXRGrabbableWrapper` or `GameObjectQuery`). If stale objects exist from a prior build:
-1. List them: `get_hierarchy` on `QueryObjects`
+1. List them: `unity_scene_hierarchy` on `QueryObjects`
 2. If they match the current spec → **inventory them for reuse** (skip re-conversion, just verify components)
-3. If they don't match or are partial → **delete them** via `delete_gameobject` + `save_scene` before proceeding
+3. If they don't match or are partial → **delete them** via `unity_gameobject_delete` + `unity_scene_save` before proceeding
 This prevents the "found stale partial object → diagnose → delete → retry" cycle that wastes minutes.
 
 **Shared object analysis:**
@@ -217,12 +232,12 @@ Objects used in 2+ chapters go under `QueryObjects` directly (or in a `Common` g
 ### Step 1: Chapter Containers
 For each chapter in the spec, check if a container already exists under `QueryObjects`. If not, create it:
 ```json
-{ "method": "add_gameobject", "params": { "type": "empty", "name": "CHAPTER 1 - CHAPTER NAME", "parent": "QueryObjects" } }
-{ "method": "add_component", "params": { "path": "QueryObjects/CHAPTER 1 - CHAPTER NAME", "component": "GameObjectQuery" } }
+{ "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "CHAPTER 1 - CHAPTER NAME", "parent": "QueryObjects" } }
+{ "method": "unity_component_add", "params": { "path": "QueryObjects/CHAPTER 1 - CHAPTER NAME", "componentType": "GameObjectQuery" } }
 ```
 Container naming convention: `"CHAPTER {N+1} - {NAME_UPPER}"` (e.g. chapterIndex 0 → `"CHAPTER 1 - INTRODUCTION AND SAFETY OVERVIEW"`).
 
-Skip creation if the container already exists. Use `get_components` to verify GOQ is present.
+Skip creation if the container already exists. Use `unity_gameobject_components` to verify GOQ is present.
 
 **Object parent paths (adapt to actual scene structure):**
 - Shared objects → `QueryObjects` (directly, or inside a `Common` node if one exists)
@@ -232,7 +247,7 @@ Skip creation if the container already exists. Use `get_components` to verify GO
 
 ### Step 2: Append ALL Menu Items to TempVRseConverter.cs (ONE pass — no edits after refresh)
 
-> **CRITICAL: Write ALL converter menu items in a SINGLE Edit operation.** Cross-reference every `source_object` against the Art Object Registry from Step 0 BEFORE writing any code. If a source name doesn't match the registry, fix it NOW — not after domain reload. Each extra edit → extra `refresh_asset_db` → extra domain reload → extra MCP disconnect/reconnect → 30+ seconds wasted per cycle. The goal is: **write once, compile once, refresh once.**
+> **CRITICAL: Write ALL converter menu items in a SINGLE Edit operation.** Cross-reference every `source_object` against the Art Object Registry from Step 0 BEFORE writing any code. If a source name doesn't match the registry, fix it NOW — not after domain reload. Each extra edit → extra `unity_execute_menu_item("Assets/Refresh")` → extra domain reload → extra MCP disconnect/reconnect → 30+ seconds wasted per cycle. The goal is: **write once, compile once, refresh once.**
 
 The base file at `Assets/Editor/TempVRseConverter.cs` contains:
 - `SetupGrabbable(name, parent, pos)` — for objects already in scene (no mesh copy)
@@ -250,9 +265,9 @@ The base file at `Assets/Editor/TempVRseConverter.cs` contains:
 | `grabbable` | No | No | `Setup X` | Create cube first, then `SetupGrabbable("X", parent, pos)` |
 | `touchable` | Yes | No | `DupSetup ArtName` | `DuplicateAndSetupTouchable("ArtName", "LogicalName", parent, pos)` — source=art name, second arg=logical name |
 | `touchable` | No | No | `Setup X` | Create empty, then convert via selection |
-| `pivot` | Yes | No | `DupSetup ArtName` | `DuplicateAndSetupGrabbable("ArtName", "LogicalName", parent, pos)` then `add_component MetaXRPivotRotateLimiter` — **⚠️ MUST use DuplicateAndSetupGrabbable, NEVER DuplicateFromArtScene** |
+| `pivot` | Yes | No | `DupSetup ArtName` | `DuplicateAndSetupGrabbable("ArtName", "LogicalName", parent, pos)` then `unity_component_add MetaXRPivotRotateLimiter` — **⚠️ MUST use DuplicateAndSetupGrabbable, NEVER DuplicateFromArtScene** |
 | `placepoint` | — | No | (see PlacePoint recipe) | No DuplicateAndSetup variant needed |
-| `simple` | — | No | (batch_execute) | Just add_gameobject + GameObjectQuery |
+| `simple` | — | No | (unity_batch_execute) | Just unity_gameobject_create + GameObjectQuery |
 | any | — | Yes | `EmbedGOQ X` | `AddGOQToEmbeddedChild("ParentName", "X")` — run AFTER parent is converted |
 
 **Source Name Disambiguation (when art scene has duplicate names):**
@@ -295,7 +310,7 @@ public static void DupSetupSafetyDoorC()
 **`embedded_in` objects — key rules:**
 - Do NOT generate a `DupSetup` or `Setup` menu item — the object already exists inside the converted parent
 - Generate an `EmbedGOQ` menu item instead: `AddGOQToEmbeddedChild("ParentName", "ChildName")`
-- Run the `EmbedGOQ` menu item AFTER the parent's `DupSetup` + `save_scene`
+- Run the `EmbedGOQ` menu item AFTER the parent's `DupSetup` + `unity_scene_save`
 - Known post-conversion path: `ParentName/Mesh/ParentName_Mesh` for direct mesh child; deeper children at `ParentName/Mesh/ParentName_Mesh/ChildName`
 - **Animators are automatically restored** by `DuplicateAndSetupGrabbable` — no manual step needed. The helper captures Animator + controller references before conversion and restores any that are missing on the post-conversion hierarchy.
 
@@ -310,11 +325,11 @@ Example entries:
 public static void DupSetupLockoutCover() =>
     DuplicateAndSetupGrabbable("LockoutDevice", "LockoutDevice", "QueryObjects/CHAPTER 2 - LOCAL CONTROL SWITCH AND MECHANICAL ISOLATION", new Vector3(0,1,1.5f));
 
-// Pivot (grabbable + MetaXRPivotRotateLimiter) — use DuplicateAndSetupGrabbable, then add_component MetaXRPivotRotateLimiter
+// Pivot (grabbable + MetaXRPivotRotateLimiter) — use DuplicateAndSetupGrabbable, then unity_component_add MetaXRPivotRotateLimiter
 [MenuItem("VRseTemp/DupSetup Wheel")]
 public static void DupSetupWheel() =>
     DuplicateAndSetupGrabbable("GateValveWheel", "GateValveWheel", "QueryObjects", new Vector3(0,1,1.5f));
-// After execute: add_component { path: "QueryObjects/Wheel", component: "MetaXRPivotRotateLimiter" }
+// After execute: unity_component_add { path: "QueryObjects/Wheel", component: "MetaXRPivotRotateLimiter" }
 
 // Embedded child — run AFTER DupSetup of parent (LockoutCover). Object lives inside the converted wrapper.
 // Adds GOQ to LockoutCover_Mesh (created by converter at LockoutCover/Mesh/LockoutCover_Mesh).
@@ -356,38 +371,38 @@ Also confirm: for every `GetComponent<X>()` or `AddComponent<X>()` in new code, 
 
 **Compilation gate (BEFORE refresh — catches TempVRseConverter.cs errors early):**
 ```json
-{ "method": "get_compilation_errors" }
+{ "method": "unity_get_compilation_errors" }
 ```
-If any errors reference `TempVRseConverter.cs` → fix before proceeding. Do NOT call `refresh_asset_db` with a broken script — domain reload will fail silently and menu items won't exist.
+If any errors reference `TempVRseConverter.cs` → fix before proceeding. Do NOT call `unity_execute_menu_item("Assets/Refresh")` with a broken script — domain reload will fail silently and menu items won't exist.
 
-### Step 3: ONE `refresh_asset_db`
+### Step 3: ONE `unity_execute_menu_item("Assets/Refresh")`
 Wait for domain reload + reconnect. Only ONE refresh for all objects.
 
 ### Step 4: Execute Setup Menu Items
 Run each sequentially:
 ```json
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/DupSetup ObjectName" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/DupSetup ObjectName" }}
 ```
 
 **Save after each object (prevents ID=-1 and limits rollback scope):**
 ```json
-{ "method": "save_scene" }
+{ "method": "unity_scene_save" }
 ```
-Run `save_scene` immediately after each successful menu item before moving to the next object. If a conversion fails, you only need to fix that one object — not redo everything.
+Run `unity_scene_save` immediately after each successful menu item before moving to the next object. If a conversion fails, you only need to fix that one object — not redo everything.
 
 **Post-conversion verification (CRITICAL — run after EACH menu item):**
 
-> **Fix 1 & 4: Use targeted path-based `get_components`, NOT `get_hierarchy`.**
-> `get_hierarchy` returns the full scene (2MB+) and its component list is position-dependent
+> **Fix 1 & 4: Use targeted path-based `unity_gameobject_components`, NOT `unity_scene_hierarchy`.**
+> `unity_scene_hierarchy` returns the full scene (2MB+) and its component list is position-dependent
 > (objects with many components like grabbables show only a few). Always query by full path.
 
 For shared objects (directly under QueryObjects):
 ```json
-{ "method": "get_components", "params": { "path": "QueryObjects/ObjectName" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/ObjectName" }}
 ```
 For chapter-exclusive objects:
 ```json
-{ "method": "get_components", "params": { "path": "QueryObjects/CHAPTER N - CHAPTER NAME/ObjectName" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/CHAPTER N - CHAPTER NAME/ObjectName" }}
 ```
 Use the exact chapter container name from your scene hierarchy.
 
@@ -408,6 +423,10 @@ Use the exact chapter container name from your scene hierarchy.
 
 **Placepoint placement-mode passthrough (NEW — `VRseBatchSetup.cs`):** `create_placepoint` now accepts optional `force_place` / `held_place_only` fields (string `"true"` / `"false"`; omit to keep wrapper defaults). When emitting `batch_tasks.json` from the YAML spec, copy `properties.force_place` and `properties.held_place_only` from each placepoint object into the corresponding task. The spec interpreter sets these automatically for placepoints whose target grabbable is `GrabLock`-ed anywhere in the storyboard (see `interpreting-storyboard-specs/SKILL.md` Step 5.5 and `patterns.md` Pattern 13). Without this passthrough, grab-locked tools cannot snap to their return placepoint.
 
+**Spatial-inference spawn points (NEW — `VRseBatchSetup.cs`):** the new `create_teleport_target` batch task replaces `create_spawn_point` for spawn points that have a `near` field in the YAML spec (set when the storyboard line carries a `[near: ObjectA, ObjectB]` modifier). The task implements the `ResolveTeleportTransform` algorithm — combined bounds of the `near` targets → focus point + cluster radius → standing distance = clusterRadius + 0.5 (clamped to [0.6, 1.4] m) → 8-direction ring search picking the candidate with the best floor planarity, head-height line-of-sight, and capsule clearance → final transform = (standPos on floor, level yaw facing focus). HALTs the task if any `near` target is missing, if no bounds can be derived, or if the ring search finds no clear stand position. Legacy marker-based `create_spawn_point` is unchanged. When emitting `batch_tasks.json` from the YAML spec, every spawn point with `near: [...]` becomes a `create_teleport_target` task with `near` joined as a CSV string; spawn points without `near` continue to emit `create_spawn_point` as today.
+
+**Spatial-inference placepoints (NEW — `VRseBatchSetup.cs`):** the new `create_placepoint_spatial` batch task type fires when a placepoint has both `[on: SurfaceName]` and `[allows: Grabbable]` modifiers in the storyboard (no `_PP` marker required). It calls `ResolveTopOfPlacepointTransform`: find the surface object by name → raycast a 5×5 grid downward over its XZ footprint to find the *true* mesh top (ignoring triggers and effect colliders, only counting hits with `normal.y > 0.7` on the surface or its descendants) → place the placepoint at the surface center XZ + topY + small lift (≈ 0.5 × grabbable height) → align yaw with the surface's `transform.forward` (or world forward if the surface has rotated axes) → size the `BoxCollider` to the first allowed grabbable's bounds × 1.15, clamped per axis to [0.1, 1.0] m. HALTs the task if the surface name doesn't resolve or has no bounds; emits a clearly-marked default-collider warning if the grabbable name doesn't resolve. Resolution priority on the placepoint emission path: explicit `[anchor:]` → `<name>_PP` art marker (legacy `create_placepoint`) → `[on:]` hint (new `create_placepoint_spatial`) → HALT. Legacy `create_placepoint` is unchanged; both task types pass through the same `force_place`/`held_place_only` overrides.
+
 **Missing `MetaXRGrabbableWrapper` on a grabbable or pivot is NEVER intentional.** Do NOT proceed or note it as "possibly intentional" — always treat as a build error and fix before continuing.
 
 **Naming-axis verification (NEW — runs in the same iteration as the component check):**
@@ -415,7 +434,7 @@ Use the exact chapter container name from your scene hierarchy.
 For every spec object, the dev-scene wrapper MUST be named exactly the logical name (= `vrse_name` per the spec). The pipeline enforces this single naming axis: logical name → vrse_name → dev-scene name → JSON Query value. Any divergence here causes silent runtime "object not found" failures downstream, so verify it now.
 
 ```json
-{ "method": "find_gameobjects", "params": { "name_pattern": "<expected_name>", "search_scope": "scene" }}
+{ "method": "unity_search_all_loaded_scenes", "params": { "name_pattern": "<expected_name>", "include_inactive": false }}
 ```
 
 Where `<expected_name>` = the spec's `vrse_name` for this object (= the logical name written before the type in the storyboard's `## Objects` line).
@@ -432,7 +451,7 @@ Where `<expected_name>` = the spec's `vrse_name` for this object (= the logical 
 The conversion auto-suffixes a `_Mesh` child under the wrapper (path: `QueryObjects/.../<expected_name>/Mesh/<expected_name>_Mesh`, or for embedded children, the deeper path documented in Step 3). The mesh child carries the renderer and is the target of `MetaLayerAction` outline highlights. Verify it exists:
 
 ```json
-{ "method": "find_gameobjects", "params": { "name_pattern": "<expected_name>_Mesh", "search_scope": "scene" }}
+{ "method": "unity_search_all_loaded_scenes", "params": { "name_pattern": "<expected_name>_Mesh", "include_inactive": false }}
 ```
 
 | Result | Action |
@@ -442,9 +461,9 @@ The conversion auto-suffixes a `_Mesh` child under the wrapper (path: `QueryObje
 
 **Why these checks matter:** with the naming axis enforced, every Query value the Story JSON later emits is mechanically derived from a logical name. By verifying at Step 4 that each logical name resolves to exactly one wrapper (with the expected mesh child), we eliminate boundaries C, D, and E in the pipeline trust chain — Stage 5 (ID harvest) and Stage 6 (JSON emit) can trust their inputs by construction. Catching name failures here saves the "build succeeded → playtest broken" debugging session.
 
-**Mesh check (geometry):** If `get_components` on the mesh child shows no `MeshFilter` or `SkinnedMeshRenderer` AND the object should have geometry: **HALT** — source object was not found in art scene or was a wrapper-only prefab.
+**Mesh check (geometry):** If `unity_gameobject_components` on the mesh child shows no `MeshFilter` or `SkinnedMeshRenderer` AND the object should have geometry: **HALT** — source object was not found in art scene or was a wrapper-only prefab.
 
-**Parent check:** If `get_components` returns a result but the object is not found at the expected path, it landed under "Others". Append a reparent fix menu item and execute it.
+**Parent check:** If `unity_gameobject_components` returns a result but the object is not found at the expected path, it landed under "Others". Append a reparent fix menu item and execute it.
 
 If any check fails → diagnose the failure type and apply the targeted fix below. Do NOT continue to Story JSON with broken objects.
 
@@ -455,35 +474,35 @@ If any check fails → diagnose the failure type and apply the targeted fix belo
 | Object not found at expected path | Landed under "Others" | Append `[MenuItem("VRseTemp/Reparent X")]` calling `ReparentObject("X", "QueryObjects/CHAPTER N - NAME")` to TempVRseConverter.cs → refresh → execute |
 | Missing `MetaXRGrabbableWrapper` | Conversion didn't run | Re-select object, re-run `DupSetup` menu item, save |
 | Missing `MeshFilter` | Source object not in art scene | HALT — verify art scene is loaded additively, source name matches exactly |
-| Missing `MetaXRPivotRotateLimiter` | Forgot to add after grabbable conversion | `add_component { path: "QueryObjects/.../ObjectName", component: "MetaXRPivotRotateLimiter" }` |
+| Missing `MetaXRPivotRotateLimiter` | Forgot to add after grabbable conversion | `unity_component_add { path: "QueryObjects/.../ObjectName", component: "MetaXRPivotRotateLimiter" }` |
 | Missing `GameObjectQuery` on embedded child | `EmbedGOQ` not run yet | Run the `EmbedGOQ` menu item for that child |
-| `get_components` returns empty | Path is wrong | Run `find_gameobjects` to locate actual path, then re-verify |
+| `unity_gameobject_components` returns empty | Path is wrong | Run `unity_search_all_loaded_scenes` to locate actual path, then re-verify |
 
-After any recovery fix: `save_scene` → re-run `get_components` to confirm.
+After any recovery fix: `unity_scene_save` → re-run `unity_gameobject_components` to confirm.
 
-**✅ Checkpoint:** All objects pass component checks via full-path `get_components`.
+**✅ Checkpoint:** All objects pass component checks via full-path `unity_gameobject_components`.
 
 **📸 Screenshot 2 of 3: All Interactables Set** — take this ONCE after ALL objects pass the checkpoint above:
 ```
-select_gameobject("QueryObjects")
-→ execute_menu_item("VRseTemp/FrameSelected")
-→ get_editor_screenshot
+unity_selection_set("QueryObjects")
+→ unity_execute_menu_item("VRseTemp/FrameSelected")
+→ unity_screenshot_inline
 ```
 This frames the entire QueryObjects hierarchy in the scene view, showing all converted interactables in place. Do NOT take per-object screenshots — only this one after all objects are confirmed.
 
 **PP Transform Sync — ALWAYS run this, even if you think no placepoints exist:**
 ```json
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Sync PP Transforms" }}
-{ "method": "save_scene" }
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Sync PP Transforms" }}
+{ "method": "unity_scene_save" }
 ```
 Console should show `✅ 'X_PP': pos/rot/collider.size` for each placepoint. `0 synced` with no output = no placepoints found (fine if spec has none). Any `⚠️` = name mismatch between art marker and dev placepoint.
 
 **Hard verify (mandatory — do NOT skip):**
-For every placepoint in the spec, run `get_components` and confirm:
+For every placepoint in the spec, run `unity_gameobject_components` and confirm:
 - `Transform.position` is **NOT** `(0, 1, 1.5)` — if it is, sync did not find the art marker
 - `BoxCollider.size` is **NOT** `(1, 1, 1)` — if it is, the collider size was not synced from the marker's localScale
 ```json
-{ "method": "get_components", "params": { "path": "QueryObjects/CHAPTER N - NAME/MyPlacePoint_PP" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/CHAPTER N - NAME/MyPlacePoint_PP" }}
 ```
 If either check fails → **HALT**: check the `_PP` art marker name matches exactly (case-sensitive), confirm art scene is loaded additively, re-run sync and save.
 
@@ -496,12 +515,15 @@ For each `PlaceAndAnimate_Block` instance in the scene:
 1. **Detect mechanic type** from the YAML spec — look for keywords: "tighten", "screw", "insert", "slide", "lever", "drawer", "snap", "place and animate"
 2. **Read the object's current world transform:**
    ```json
-   { "method": "get_components", "params": { "path": "QueryObjects/.../ObjectName", "component": "Transform" }}
+   { "method": "unity_gameobject_components", "params": { "path": "QueryObjects/.../ObjectName", "componentType": "Transform" }}
    ```
 3. **Create a trigger collider** (child of the animated object):
    ```json
-   { "method": "add_gameobject", "params": { "name": "PAATrigger", "parent": "QueryObjects/.../ObjectName", "type": "Empty" }}
-   { "method": "add_collider", "params": { "game_object_path": "QueryObjects/.../ObjectName/PAATrigger", "type": "Box", "is_trigger": true, "size": "0.05,0.05,0.05" }}
+   { "method": "unity_gameobject_create", "params": { "name": "PAATrigger", "parent": "QueryObjects/.../ObjectName", "type": "Empty" }}
+   { "method": "unity_component_add", "params": { "gameObjectPath": "QueryObjects/.../ObjectName/PAATrigger", "componentType": "BoxCollider" }}
+   // Then set isTrigger=true and size on the new collider:
+   { "method": "unity_component_set_property", "params": { "gameObjectPath": "QueryObjects/.../ObjectName/PAATrigger", "componentType": "BoxCollider", "propertyName": "isTrigger", "value": true }}
+   { "method": "unity_component_set_property", "params": { "gameObjectPath": "QueryObjects/.../ObjectName/PAATrigger", "componentType": "BoxCollider", "propertyName": "size", "value": {"x": 0.05, "y": 0.05, "z": 0.05} }}
    ```
 4. **Compute path points** using the matching recipe from `building-blocks-catalog.md` → "PlaceAndAnimate Animation Path Recipes". Substitute the object's actual position/rotation/scale.
 5. **Write a `[MenuItem]`** to `TempVRseConverter.cs` calling `PlaceAndAnimateConfigurator.ConfigurePath()`:
@@ -518,10 +540,10 @@ For each `PlaceAndAnimate_Block` instance in the scene:
                new Vector3(x,y,z), new Vector3(rx,ry,rz2), Vector3.one  // end
            });
    ```
-6. **`refresh_asset_db`** → wait for compilation
-7. **`execute_menu_item("VRseTemp/ConfigPAA_ObjectName")`**
-8. **Verify:** `get_components(path: "QueryObjects/.../ObjectName", component: "MetaXRPlaceAndAnimate")` — confirm `_animationPaths` has entries with correct `PathName` and point count
-9. **`save_scene`**
+6. **`unity_execute_menu_item("Assets/Refresh")`** → wait for compilation
+7. **`unity_execute_menu_item("VRseTemp/ConfigPAA_ObjectName")`**
+8. **Verify:** `unity_gameobject_components(path: "QueryObjects/.../ObjectName", component: "MetaXRPlaceAndAnimate")` — confirm `_animationPaths` has entries with correct `PathName` and point count
+9. **`unity_scene_save`**
 
 **Keyword → Recipe quick reference:**
 
@@ -544,13 +566,13 @@ For each `PlaceAndAnimate_Block` instance in the scene:
 
 **a. Analyze the environment:**
 ```json
-{ "method": "spatial_analyze_scene" }
+{ "method": "unity_spatial_analyze_scene" }
 ```
 Returns all renderable objects with world-space bounds, 6 face centers, classification (surface/mechanism/panel/object), children, and discovered horizontal surfaces. Use this as the spatial index for all placement decisions.
 
 **b. Probe complex objects (if storyboard references internal features like "rack", "shelf", "compartment"):**
 ```json
-{ "method": "spatial_probe_surfaces", "params": { "target_object": "Table" }}
+{ "method": "unity_spatial_probe_surfaces", "params": { "target_object": "Table" }}
 ```
 Returns all internal horizontal surfaces (shelves, racks) with heights, extents, and areas. Use when the storyboard says "place X on the rack" or "on the lower shelf" — the probe finds the exact Y height.
 
@@ -560,21 +582,21 @@ Returns all internal horizontal surfaces (shelves, racks) with heights, extents,
 |---|---|---|
 | "picks up from [surface]" / "on the table" | REST_ON_SURFACE | `discoveredSurfaces` or `probe_surfaces` → Y = surface.height + object.halfHeight |
 | "turns/rotates on [mechanism]" | MECHANISM_ATTACHED | Check children of reference object for semantic match (e.g., "Axis", "Stem") → use child worldPos. Fallback: reference.surfaces.top |
-| "places into/onto [target]" | TARGET_SNAP | `spatial_find_surface(target, direction)` → offset along normal |
+| "places into/onto [target]" | TARGET_SNAP | `unity_spatial_find_surface(target, direction)` → offset along normal |
 | "presses on [panel]" | PANEL_MOUNTED | reference.surfaces.front + small offset along normal |
 | "near [object]" / "beside [object]" | BESIDE | reference.worldPosition + offset along X or Z (use bounds.size to avoid overlap) |
 
 **d. Batch-place all objects:**
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "set_transform", "params": { "path": "QueryObjects/Wheel", "position": "2.0,1.5,3.0" }},
-  { "method": "set_transform", "params": { "path": "QueryObjects/CHAPTER 1 - NAME/LockoutCover", "position": "-1.0,0.85,0.0" }}
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_set_transform", "params": { "path": "QueryObjects/Wheel", "position": {"x": 2.0, "y": 1.5, "z": 3.0} }},
+  { "method": "unity_gameobject_set_transform", "params": { "path": "QueryObjects/CHAPTER 1 - NAME/LockoutCover", "position": {"x": -1.0, "y": 0.85, "z": 0.0} }}
 ]}}
 ```
 
 **e. Validate placements:**
 ```json
-{ "method": "spatial_check_placement", "params": { "game_object_path": "QueryObjects/Wheel" }}
+{ "method": "unity_spatial_check_placement", "params": { "game_object_path": "QueryObjects/Wheel" }}
 ```
 Run on each placed object. Check the `issues` array — fix any:
 - "Floating Xm above surface" → lower Y
@@ -583,17 +605,17 @@ Run on each placed object. Check the `issues` array — fix any:
 
 **f. Precision refinement (if check_placement reports issues):**
 ```json
-{ "method": "spatial_find_surface", "params": { "target_object": "GateValve", "direction": "0,0,-1" }}
+{ "method": "unity_spatial_find_surface", "params": { "target_object": "GateValve", "direction": "0,0,-1" }}
 ```
-Use targeted surface finding + `spatial_raycast` for unusual angles. Max 2 refinement rounds, then proceed.
+Use targeted surface finding + `unity_physics_raycast` for unusual angles. Max 2 refinement rounds, then proceed.
 
 **g. PlacePoint-specific placement (CRITICAL — placepoints need position + rotation + collider size):**
 
 PlacePoints are snap targets — they need more than just position. For each placepoint:
 
-1. **Position** — from `spatial_find_surface` on the target object:
+1. **Position** — from `unity_spatial_find_surface` on the target object:
 ```json
-{ "method": "spatial_find_surface", "params": { "target_object": "GateValve", "direction": "0,0,-1" }}
+{ "method": "unity_spatial_find_surface", "params": { "target_object": "GateValve", "direction": "0,0,-1" }}
 ```
 Result: `surfacePoint` = where to place, `surfaceNormal` = approach direction.
 Offset the placepoint slightly along the normal (0.01-0.05m) so it sits just in front of the surface.
@@ -613,7 +635,7 @@ For angled normals, compute `Quaternion.LookRotation(-normal, Vector3.up)` menta
 
 3. **Collider size** — estimate from the corresponding grabbable's bounds:
 ```json
-{ "method": "spatial_get_bounds", "params": { "game_object_path": "QueryObjects/PadLock" }}
+{ "method": "unity_gameobject_bounds", "params": { "game_object_path": "QueryObjects/PadLock" }}
 ```
 Use `bounds.size` as the placepoint's BoxCollider size (with ~20% padding). If the grabbable doesn't exist yet or has no mesh, use these defaults:
 ```
@@ -637,20 +659,20 @@ PlacePoint:                           halfHeight = 0.0m (snap point only)
 **Spatial tool reference:**
 | Tool | When to use |
 |---|---|
-| `spatial_analyze_scene` | First call — full spatial index of the environment |
-| `spatial_probe_surfaces` | Object has internal geometry (racks, shelves, compartments) |
-| `spatial_get_bounds` | Need bounds of a specific object |
-| `spatial_raycast` | Need to find what's at a specific point/direction |
-| `spatial_find_surface` | Need exact surface point on a target from a direction |
-| `spatial_check_placement` | Validate final position of a placed object |
+| `unity_spatial_analyze_scene` | First call — full spatial index of the environment |
+| `unity_spatial_probe_surfaces` | Object has internal geometry (racks, shelves, compartments) |
+| `unity_gameobject_bounds` | Need bounds of a specific object |
+| `unity_physics_raycast` | Need to find what's at a specific point/direction |
+| `unity_spatial_find_surface` | Need exact surface point on a target from a direction |
+| `unity_spatial_check_placement` | Validate final position of a placed object |
 
-**✅ Checkpoint:** All objects pass `spatial_check_placement` with `placementOk: true` (or issues are intentional, e.g., wall-mounted objects won't have a surface below).
+**✅ Checkpoint:** All objects pass `unity_spatial_check_placement` with `placementOk: true` (or issues are intentional, e.g., wall-mounted objects won't have a surface below).
 
 ### Step 5: Save + Build ID_MAP
 ```json
-{ "method": "save_scene" }
-{ "method": "save_scene" }
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Log Module GOQ IDs" }}
+{ "method": "unity_scene_save" }
+{ "method": "unity_scene_save" }
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Log Module GOQ IDs" }}
 ```
 The menu item logs IDs to console AND writes `Assets/Editor/LastGOQIds.json`. **Always read the file — never parse the console log:**
 ```
@@ -707,12 +729,12 @@ For each interactable object (grabbable/pivot/touchable) in the YAML spec `objec
 
 Always read actual names from `LastGOQIds.json` paths, never compute them.
 
-**System IDs:** Query `VOPlayer` and `TriggerQueryObjectGuider` via `find_gameobjects` → record their GOQ IDs:
+**System IDs:** Query `VOPlayer` and `TriggerQueryObjectGuider` via `unity_search_all_loaded_scenes` → record their GOQ IDs:
 ```json
-{ "method": "find_gameobjects", "params": { "query": "VOPlayer", "include_inactive": true }}
-{ "method": "find_gameobjects", "params": { "query": "TriggerQueryObjectGuider", "include_inactive": true }}
+{ "method": "unity_search_all_loaded_scenes", "params": { "name_pattern": "VOPlayer", "include_inactive": true }}
+{ "method": "unity_search_all_loaded_scenes", "params": { "name_pattern": "TriggerQueryObjectGuider", "include_inactive": true }}
 ```
-Then `get_components` on each → read `GameObjectQuery._ID`.
+Then `unity_gameobject_components` on each → read `GameObjectQuery._ID`.
 
 **HMI screen IDs (if applicable):** For modules with HMI button moments, query each screen object's GOQ ID and build `HMIScreenFlow` records mapping chapter transitions.
 
@@ -771,6 +793,12 @@ Then `get_components` on each → read `GameObjectQuery._ID`.
 
    **Trigger types:** `Grab`, `Release`, `Touch`, `Place`, `Button`, `Collision`, `Pivot`, `MCQ`, `Timer`. Same — full schemas in `templates.skeletonGuide`.
 
+   **⚠️ Per-keyword authoring requirements (these are the ones builds silently get wrong — verify every time):**
+   - **`Animation` MUST carry a `target`** — the object whose animator plays, e.g. `{"action": "Animation", "clip": "ScrewRemove_3mm", "target": "BananaCoverScrew_Bottom"}`. `build_story.py` emits the target into the node's `Query`; **omit it and `Query` becomes `""`, so the runtime has no object to animate and the animation silently no-ops.** Never drop `target` from an Animation action.
+   - **`Timer` (countdown) MUST use the `Timer` action keyword** — `{"action": "Timer", "seconds": 5}`. The `a_timer` emitter auto-resolves and embeds `CountDownTimer#$<ID>` from `LastGOQIds.json`. **Never hand-author a raw `TimerAction` node or use a different keyword** — doing so produces `Query: "CountDownTimer"` with no `#$<ID>`, and the timer won't resolve by ID at runtime.
+   - **`SFX` MUST use the `SFX` keyword** — same reason: `a_sfx` embeds `SFXPlayer#$<ID>`. A raw node loses the ID.
+   - **`VoiceOver`** — leave `Query` to the emitter (it targets `VOPlayer`); just provide `text`.
+
 2. **Run the script** via Bash:
 
    ```bash
@@ -828,6 +856,32 @@ For variants `PartiallyGuided` and `Evaluation`, strip from each moment's `onSta
 
 **Output:** save as `{Module}_TrainingStory_PartiallyGuided.json` and `{Module}_TrainingStory_Evaluation.json` next to the Training file.
 
+### Step 6.6: Validate Teleport Reachability
+
+> **Skip this step if:** `batch_tasks.json` contains zero `create_teleport_target` tasks (i.e., every spawn point is marker-based via `create_spawn_point`). Marker-placed spawn points are trusted as-is — the art team owns their positioning.
+
+For every `create_teleport_target` task, verify the resulting spawn point actually lets the player interact with each of its declared `near` targets. This is the "first playable" gate: a build with broken reachability is shippable in name only.
+
+**Run:**
+```json
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseBatch/Validate Teleport Reachability" }}
+```
+
+The validator (in `Assets/Editor/VRseBatchSetup.cs`) performs two checks per `near` target:
+1. **Reach** — distance from the spawn point to the target's nearest bounds point must be ≤ 1.4 m (arm reach + small lean).
+2. **Line-of-sight** — raycast from head height (1.6 m above the spawn point) toward the target's bounds center; the first hit must be the target itself or a descendant. Any other collider in the way fails the check and is reported as the blocker.
+
+Output:
+- Console: per-spawn-point status (`✅` / `❌`), per-target reach + LoS lines.
+- `Assets/Editor/teleport_validation_result.json`: structured report with `{summary: {ok, failed, total}, halt: bool, spawnPoints: [...]}`.
+
+**HALT (Class 1)** on any failure. The build is not first-playable if the player teleports to a spot where they cannot reach an interactable they must use. Remediation paths:
+- Trim the `near` list to fewer / closer targets in the storyboard (most common cause: clustering targets that are too spread out).
+- Add an art-scene `_SP` marker for the affected spawn point (overrides spatial inference — `create_spawn_point` resolution wins).
+- Move the obstructing geometry in the art scene if a real obstacle is in the way.
+
+Legacy marker-based spawn points (`create_spawn_point` tasks) are not checked here — they're trusted as-is. The validator only protects against bad inference, not bad art layout.
+
 ### Step 7: Spawn/Despawn Balance Check
 Scan the written JSON mechanically — enumerate every unique `Query` value that appears in any `Objects` action, then verify balance.
 
@@ -868,39 +922,39 @@ Continue the build after auto-fixing — do NOT halt. The user reviews the auto-
 
 ### Step 8: Final Validation Sweep
 
-> **Fix 4: Do NOT use `get_hierarchy` for component validation** — it returns 2MB+ for large scenes
-> and truncates component lists. Use targeted `get_components` per object instead.
+> **Fix 4: Do NOT use `unity_scene_hierarchy` for component validation** — it returns 2MB+ for large scenes
+> and truncates component lists. Use targeted `unity_gameobject_components` per object instead.
 
 **📸 Screenshot 3 of 3: Build Complete** — after Story JSON is written and saves succeed:
 ```
-select_gameobject("QueryObjects")
-→ execute_menu_item("VRseTemp/FrameSelected")
-→ get_editor_screenshot
+unity_selection_set("QueryObjects")
+→ unity_execute_menu_item("VRseTemp/FrameSelected")
+→ unity_screenshot_inline
 ```
 This is the final state screenshot — full scene with all interactables in place and Story JSON written.
 
 **Step 9a: Save + compilation check**
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "save_scene" },
-  { "method": "get_compilation_errors" },
-  { "method": "find_missing_references" }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_scene_save" },
+  { "method": "unity_get_compilation_errors" },
+  { "method": "unity_search_missing_references" }
 ]}}
 ```
-Check: 0 compilation errors. Ignore pre-existing `find_missing_references` entries on non-module objects.
+Check: 0 compilation errors. Ignore pre-existing `unity_search_missing_references` entries on non-module objects.
 
 **Step 9b: Per-object GOQ + component verification**
-For every object in the spec, run `get_components` using its full hierarchy path:
+For every object in the spec, run `unity_gameobject_components` using its full hierarchy path:
 ```json
-{ "method": "get_components", "params": { "path": "QueryObjects/Wheel" }}
-{ "method": "get_components", "params": { "path": "QueryObjects/CHAPTER 1 - CHAPTER NAME/LockoutCover" }}
-{ "method": "get_components", "params": { "path": "QueryObjects/CHAPTER 2 - CHAPTER NAME/WaterPressureGauge_Needle" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/Wheel" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/CHAPTER 1 - CHAPTER NAME/LockoutCover" }}
+{ "method": "unity_gameobject_components", "params": { "path": "QueryObjects/CHAPTER 2 - CHAPTER NAME/WaterPressureGauge_Needle" }}
 ```
 
 **Embedded objects** — path is INSIDE the converted parent's hierarchy, NOT in the chapter container:
 ```json
-{ "method": "get_components", "params": { "path": "LockoutCover/Mesh/LockoutCover_Mesh" }}
-{ "method": "get_components", "params": { "path": "LockoutCover/Mesh/LockoutCover_Mesh/LockoutCoverA" }}
+{ "method": "unity_gameobject_components", "params": { "path": "LockoutCover/Mesh/LockoutCover_Mesh" }}
+{ "method": "unity_gameobject_components", "params": { "path": "LockoutCover/Mesh/LockoutCover_Mesh/LockoutCoverA" }}
 ```
 Confirm: embedded objects have `GameObjectQuery`. Optionally confirm `Animator` is present if the art source had one (auto-restored by converter, but worth verifying).
 
@@ -913,17 +967,17 @@ If issues were found in the component or JSON checks above, apply targeted fixes
 
 | Issue found | Auto-fix |
 |---|---|
-| Object missing `GameObjectQuery` | `add_component { path: "...", component: "GameObjectQuery" }` → `save_scene` |
-| Object missing `MetaXRPivotRotateLimiter` on pivot | `add_component` → `save_scene` |
+| Object missing `GameObjectQuery` | `unity_component_add { path: "...", component: "GameObjectQuery" }` → `unity_scene_save` |
+| Object missing `MetaXRPivotRotateLimiter` on pivot | `unity_component_add` → `unity_scene_save` |
 | Story JSON has a `Query` value not matching any scene object name | Fix the name to match exactly, rewrite JSON file |
 | Spawn/Despawn imbalance in JSON | Add missing Spawn/Despawn as per Step 7 rules, rewrite JSON |
 | ID = -1 anywhere in JSON | **Should have been caught at Step 5.** Re-run Step 5's ID verification gate (save × 2 → Log GOQ IDs → read LastGOQIds.json → rebuild ID_MAP). If still -1 after re-verification → HALT with exact object names. |
 
-After auto-patch: re-run `get_compilation_errors` + targeted `get_components` on patched objects to confirm fixed. If still failing after one patch pass → HALT with exact issue list.
+After auto-patch: re-run `unity_get_compilation_errors` + targeted `unity_gameobject_components` on patched objects to confirm fixed. If still failing after one patch pass → HALT with exact issue list.
 
 **Step 9d: Run the module GOQ ID log to check for duplicate names**
 ```json
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Log Module GOQ IDs" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Log Module GOQ IDs" }}
 ```
 Read console log output. This logs only objects under QueryObjects — no noise from pre-existing scene objects. The log flags duplicates with ⚠️. If any duplicates exist within the module → investigate which object has the correct ID and update Story JSON if needed. For scene-wide diagnostics, use `Log All GOQ IDs`.
 

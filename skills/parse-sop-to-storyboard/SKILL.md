@@ -157,7 +157,7 @@ Assemble per `storyboard-format.md`:
 
 1. **YAML frontmatter** — module, project, formatVersion (default 2.0), art_scene, dev_scene, story_json, story_json_mode, defaults
 2. **One `# Chapter N - NAME` section per SOP procedure**, with naming convention `CHAPTER {N+1} - {PROCEDURE NAME UPPER}`
-3. **`## Objects`** section per chapter listing chapter-exclusive objects; shared objects get `[shared: true]`
+3. **`## Objects`** section per chapter listing chapter-exclusive objects; shared objects get `[shared: true]`. Emit each as `- Alias (type)` and **do NOT add `[source:]`** — source binding is done downstream in the VRseBot console's catalog picker (it matches each logical object to a real scanned art object by exact name). The SOP rarely contains exact art-asset names, so guessing them causes false HALTs; leave sourcing to the picker. Do **not** require or assume GRB_/TCH_/PP_/SP_ art-naming prefixes. (Placepoints still take `[allows:]`/`[on:]`; spawn points still take `[near:]`.)
 4. **`## Spawn Points`** section listing teleport destinations
 5. **`### Moment N - NAME`** sections per SOP step with full lifecycle blocks:
    - `**OnAwake**` — Teleport, Spawn (chapter container + step-specific objects)

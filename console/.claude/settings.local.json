@@ -1,6 +1,8 @@
 {
+  "enabledMcpjsonServers": ["vrsebuilder"],
   "permissions": {
     "allow": [
+      "mcp__vrsebuilder__*",
       "Bash(cmd //c \"mklink /J \"\"C:\\\\AZ-AFT\\\\az-aft-vrse-builder\\\\.claude\\\\skills\"\" \"\"C:\\\\Users\\\\bhara\\\\.claude\\\\skills\"\"\")",
       "Bash(cmd //c 'mklink /J \"\"C:\\\\AZ-AFT\\\\az-aft-vrse-builder\\\\.claude\\\\skills\"\" \"\"C:\\\\Users\\\\bhara\\\\.claude\\\\skills\"\"')",
       "Bash(cmd.exe /c \"mklink /J C:\\\\AZ-AFT\\\\az-aft-vrse-builder\\\\.claude\\\\skills C:\\\\Users\\\\bhara\\\\.claude\\\\skills\")",

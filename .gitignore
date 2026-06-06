@@ -11,9 +11,6 @@ console/.env.local
 console/tsconfig.tsbuildinfo
 console/build-log-*
 
-# MCP server regenerables
-unity-mcp-pro/server/node_modules/
-
 # OS junk
 .DS_Store
 Thumbs.db

@@ -91,12 +91,14 @@ export default function McpStatusBadge() {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const msg = JSON.parse(evt.data as string) as any;
 
-            // Any event where the tool name starts with mcp__unity-mcp-pro__
+            // Any event where the tool name starts with mcp__vrsebuilder__
+            // (current key) or mcp__unity-mcp-pro__ (legacy key, kept for in-flight builds).
             if (
               msg.type === 'event' &&
               msg.event?.type === 'tool_call' &&
               typeof msg.event?.toolName === 'string' &&
-              msg.event.toolName.startsWith('mcp__unity-mcp-pro__')
+              (msg.event.toolName.startsWith('mcp__vrsebuilder__') ||
+               msg.event.toolName.startsWith('mcp__unity-mcp-pro__'))
             ) {
               setIsActive(true);
 

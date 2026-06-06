@@ -6,6 +6,14 @@
  * onto the user's machine with their paths substituted in. Every overwritten
  * file gets a .pre-vrse-install.bak sibling so recovery is always possible.
  *
+ * The MCP server + Unity plugin are NOT vendored and NOT cloned by this script.
+ * They are independent AutoVRse-Enterprise repos that each teammate clones and
+ * owns themselves (so they can edit + commit them in GitHub Desktop). This
+ * installer only WIRES the kit to those existing clones:
+ *   - the console spawns the server from  <server clone>/src/index.js
+ *   - the Unity plugin is junctioned into  <unity>/Packages/anklebreaker-unity-mcp
+ *     (a live link → edits in the clone show up in Unity immediately)
+ *
  * Zero npm dependencies. Built-in `readline`, `fs`, `path`, `os`, `url`.
  */
 
@@ -17,6 +25,15 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const DIST_ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+// ─── MCP source references (for instructions only — this script never clones) ──
+// The two repos teammates clone + collaborate on. If a clone path is missing,
+// the installer prints these so the teammate knows exactly what to clone.
+const MCP_SERVER_REPO = 'https://github.com/AutoVRse-Enterprise/vrsebuildersdk-unity-mcp-server.git';
+const MCP_PLUGIN_REPO = 'https://github.com/AutoVRse-Enterprise/VRseBuilderSDK-mcp-plugin.git';
+const MCP_BRANCH      = 'features/bharathan';
+// Dir name created inside Unity's Packages/ for the plugin (junction target name).
+const PLUGIN_PACKAGE_DIR = 'anklebreaker-unity-mcp';
 
 // ─── Pretty-print helpers ──────────────────────────────────────────────────
 const c = {
@@ -86,6 +103,65 @@ function walkFiles(root) {
   return out;
 }
 
+// Recursively copy a directory tree, skipping the given names. (Fallback only.)
+function copyTree(src, dest, skipNames = new Set()) {
+  let count = 0;
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    if (skipNames.has(ent.name)) continue;
+    const absSrc = path.join(src, ent.name);
+    const absDest = path.join(dest, ent.name);
+    if (ent.isDirectory()) {
+      ensureDir(absDest);
+      count += copyTree(absSrc, absDest, skipNames);
+    } else if (ent.isFile()) {
+      ensureDir(path.dirname(absDest));
+      fs.copyFileSync(absSrc, absDest);
+      count++;
+    }
+  }
+  return count;
+}
+
+// Current git branch of a clone, or null if not a repo / git unavailable.
+function gitBranch(dir) {
+  try {
+    const r = spawnSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'],
+      { stdio: 'pipe', shell: true, encoding: 'utf-8' });
+    if (r.status === 0) return r.stdout.trim();
+  } catch { /* ignore */ }
+  return null;
+}
+
+/**
+ * Link the plugin clone into the Unity project's Packages/ as a live junction.
+ * Falls back to a recursive copy if the filesystem refuses symlinks/junctions.
+ * Backs up any pre-existing real directory at dest. Returns { mode, files? }.
+ */
+function linkPluginIntoUnity(srcDir, destDir) {
+  // Remove an existing link, or back up an existing real directory.
+  let stat = null;
+  try { stat = fs.lstatSync(destDir); } catch { /* not present */ }
+  if (stat) {
+    if (stat.isSymbolicLink()) {
+      fs.unlinkSync(destDir);
+    } else {
+      const bak = `${destDir}.pre-vrse-install.bak`;
+      if (!fs.existsSync(bak)) fs.renameSync(destDir, bak);
+      else fs.rmSync(destDir, { recursive: true, force: true });
+    }
+  }
+  ensureDir(path.dirname(destDir));
+  try {
+    // 'junction' is a Windows directory junction (no admin needed); on POSIX
+    // Node falls back to a normal directory symlink.
+    fs.symlinkSync(srcDir, destDir, 'junction');
+    return { mode: 'junction' };
+  } catch (err) {
+    const files = copyTree(srcDir, destDir, new Set(['.git', '.github']));
+    return { mode: 'copy', files, error: err };
+  }
+}
+
 // ─── Interactive prompts ──────────────────────────────────────────────────
 async function prompt(rl, label, defaultValue) {
   const suffix = defaultValue ? ` ${c.dim}[${defaultValue}]${c.reset}` : '';
@@ -100,30 +176,40 @@ async function main() {
 
   const HOME = os.homedir();
   const defaultConsole = path.join(DIST_ROOT, 'console');
-  const defaultMcp = path.join(DIST_ROOT, 'unity-mcp-pro', 'server', 'build', 'index.js');
 
   // Non-interactive mode: if all required env vars present OR --yes flag, skip prompts.
-  // CONSOLE_HOME and MCP_SERVER fall back to defaults; UNITY_PROJECT is required.
+  // CONSOLE_HOME falls back to a default; UNITY_PROJECT, MCP_SERVER_DIR and
+  // MCP_PLUGIN_DIR are all required (paths to the teammate's own clones).
   const nonInteractive = process.argv.includes('--yes') || !!process.env.UNITY_PROJECT;
 
-  let CONSOLE_HOME, UNITY_PROJECT, MCP_SERVER;
+  let CONSOLE_HOME, UNITY_PROJECT, MCP_SERVER_DIR, MCP_PLUGIN_DIR;
 
   if (nonInteractive) {
     head('1. Configure paths (from env vars, non-interactive)');
-    CONSOLE_HOME  = path.resolve(process.env.CONSOLE_HOME  || defaultConsole);
-    UNITY_PROJECT = path.resolve(process.env.UNITY_PROJECT || '');
-    MCP_SERVER    = path.resolve(process.env.MCP_SERVER    || defaultMcp);
-    log(`  CONSOLE_HOME  = ${CONSOLE_HOME}`);
-    log(`  UNITY_PROJECT = ${UNITY_PROJECT}`);
-    log(`  MCP_SERVER    = ${MCP_SERVER}`);
+    CONSOLE_HOME   = path.resolve(process.env.CONSOLE_HOME    || defaultConsole);
+    UNITY_PROJECT  = path.resolve(process.env.UNITY_PROJECT   || '');
+    MCP_SERVER_DIR = path.resolve(process.env.MCP_SERVER_DIR  || '');
+    MCP_PLUGIN_DIR = path.resolve(process.env.MCP_PLUGIN_DIR  || '');
+    log(`  CONSOLE_HOME   = ${CONSOLE_HOME}`);
+    log(`  UNITY_PROJECT  = ${UNITY_PROJECT}`);
+    log(`  MCP_SERVER_DIR = ${MCP_SERVER_DIR}`);
+    log(`  MCP_PLUGIN_DIR = ${MCP_PLUGIN_DIR}`);
   } else {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     head('1. Configure paths');
-    CONSOLE_HOME  = path.resolve(await prompt(rl, 'Where should the console be installed?', defaultConsole));
-    UNITY_PROJECT = path.resolve(await prompt(rl, 'Path to your Unity project (required)', ''));
-    MCP_SERVER    = path.resolve(await prompt(rl, 'Path to Unity MCP server build/index.js', defaultMcp));
+    log(`  ${c.dim}Clone these two repos first (e.g. in GitHub Desktop), checkout ${MCP_BRANCH},${c.reset}`);
+    log(`  ${c.dim}then point the installer at your local clones:${c.reset}`);
+    log(`  ${c.dim}  ${MCP_SERVER_REPO}${c.reset}`);
+    log(`  ${c.dim}  ${MCP_PLUGIN_REPO}${c.reset}`);
+    CONSOLE_HOME   = path.resolve(await prompt(rl, 'Where should the console be installed?', defaultConsole));
+    UNITY_PROJECT  = path.resolve(await prompt(rl, 'Path to your Unity project (required)', ''));
+    MCP_SERVER_DIR = path.resolve(await prompt(rl, 'Path to your vrsebuildersdk-unity-mcp-server clone (required)', ''));
+    MCP_PLUGIN_DIR = path.resolve(await prompt(rl, 'Path to your VRseBuilderSDK-mcp-plugin clone (required)', ''));
     rl.close();
   }
+
+  // Derived: the MCP server's entry point inside the teammate's clone.
+  const MCP_SERVER = path.join(MCP_SERVER_DIR, 'src', 'index.js');
 
   // ─── Prerequisite checks ────────────────────────────────────────────────
   head('2. Prerequisite check');
@@ -143,11 +229,34 @@ async function main() {
   }
   ok(`VRseBuilder SDK present: ${sdkPath}`);
 
-  if (!fs.existsSync(MCP_SERVER)) {
-    warn(`Unity MCP server not found at: ${MCP_SERVER}`);
-    warn(`The console will still install, but builds will fail until the MCP path is correct.`);
-  } else {
-    ok(`Unity MCP server present: ${MCP_SERVER}`);
+  // MCP server clone must exist and contain src/index.js.
+  if (!MCP_SERVER_DIR || !fs.existsSync(MCP_SERVER)) {
+    fail(
+      `MCP server clone not found (looked for ${MCP_SERVER}).\n` +
+      `   Clone it yourself, then re-run and point MCP_SERVER_DIR at it:\n` +
+      `     git clone ${MCP_SERVER_REPO}\n` +
+      `     cd vrsebuildersdk-unity-mcp-server && git checkout ${MCP_BRANCH}`
+    );
+  }
+  ok(`MCP server clone: ${MCP_SERVER_DIR}`);
+
+  // MCP plugin clone must exist and look like a UPM package (package.json at root).
+  if (!MCP_PLUGIN_DIR || !fs.existsSync(path.join(MCP_PLUGIN_DIR, 'package.json'))) {
+    fail(
+      `MCP plugin clone not found (looked for ${path.join(MCP_PLUGIN_DIR || '<unset>', 'package.json')}).\n` +
+      `   Clone it yourself, then re-run and point MCP_PLUGIN_DIR at it:\n` +
+      `     git clone ${MCP_PLUGIN_REPO}\n` +
+      `     cd VRseBuilderSDK-mcp-plugin && git checkout ${MCP_BRANCH}`
+    );
+  }
+  ok(`MCP plugin clone: ${MCP_PLUGIN_DIR}`);
+
+  // Soft branch check — warn (don't fail) if a clone isn't on the expected branch.
+  for (const [label, dir] of [['server', MCP_SERVER_DIR], ['plugin', MCP_PLUGIN_DIR]]) {
+    const br = gitBranch(dir);
+    if (br && br !== MCP_BRANCH) {
+      warn(`MCP ${label} clone is on branch "${br}", not "${MCP_BRANCH}". Switch it if that's unintended.`);
+    }
   }
 
   // ─── Build the token map ────────────────────────────────────────────────
@@ -169,7 +278,7 @@ async function main() {
   }
 
   // ─── Counters ──────────────────────────────────────────────────────────
-  let skillsInstalled = 0, helpersInstalled = 0, mcpFiles = 0, templates = 0, backups = 0;
+  let skillsInstalled = 0, helpersInstalled = 0, templates = 0, backups = 0;
 
   // ─── Install skills ────────────────────────────────────────────────────
   head('4. Installing skills');
@@ -214,9 +323,11 @@ async function main() {
   // ─── Render templates ──────────────────────────────────────────────────
   head('6. Rendering templates');
   const tmplPairs = [
-    ['env-local.template',          path.join(CONSOLE_HOME, '.env.local')],
-    ['console-CLAUDE.md.template',  path.join(CONSOLE_HOME, 'CLAUDE.md')],
-    ['unity-CLAUDE.md.template',    path.join(UNITY_PROJECT, 'CLAUDE.md')],
+    ['env-local.template',                  path.join(CONSOLE_HOME, '.env.local')],
+    ['console-CLAUDE.md.template',          path.join(CONSOLE_HOME, 'CLAUDE.md')],
+    ['unity-CLAUDE.md.template',            path.join(UNITY_PROJECT, 'CLAUDE.md')],
+    ['mcp.json.template',                   path.join(UNITY_PROJECT, '.mcp.json')],
+    ['unity-settings.local.json.template',  path.join(UNITY_PROJECT, '.claude', 'settings.local.json')],
   ];
   for (const [srcName, destPath] of tmplPairs) {
     const src = path.join(DIST_ROOT, 'templates', srcName);
@@ -232,34 +343,13 @@ async function main() {
     ok(`Rendered ${srcName} → ${destPath}`);
   }
 
-  // ─── Install Unity MCP plugin ──────────────────────────────────────────
-  head('7. Installing Unity MCP plugin');
-  const pluginSrc = path.join(DIST_ROOT, 'unity-mcp-pro', 'plugin');
-  if (fs.existsSync(pluginSrc)) {
-    for (const [src, rel] of walkFiles(pluginSrc)) {
-      const dest = path.join(UNITY_PROJECT, 'Assets', 'plugin', rel);
-      const bak = copyWithBackup(src, dest);
-      if (bak) backups++;
-      mcpFiles++;
-    }
-    ok(`Installed ${mcpFiles} MCP plugin file(s) to ${UNITY_PROJECT}/Assets/plugin/`);
-  } else {
-    warn(`unity-mcp-pro/plugin/ folder is empty — run tools/extract-templates.js first.`);
-  }
-
-  // ─── Install MCP server dependencies ───────────────────────────────────
-  // The MCP server is shipped pre-built (build/index.js) but its node_modules
-  // are gitignored — they MUST be installed locally before the console can
-  // spawn the server. Skipping this is the #1 cause of "Waiting for MCP server".
-  head('8. Installing MCP server dependencies');
-  const mcpServerDir = path.join(DIST_ROOT, 'unity-mcp-pro', 'server');
-  const mcpServerPkg = path.join(mcpServerDir, 'package.json');
+  // ─── Install MCP server dependencies (in the teammate's clone) ──────────
+  head('7. Installing MCP server dependencies');
   let mcpDepsInstalled = false;
-  if (fs.existsSync(mcpServerPkg)) {
-    log(`  Running npm install in ${mcpServerDir} ...`);
-    log(`  (this is a one-time step — installs @modelcontextprotocol/sdk + ws)`);
+  if (fs.existsSync(path.join(MCP_SERVER_DIR, 'package.json'))) {
+    log(`  Running npm install in ${MCP_SERVER_DIR} ...`);
     const result = spawnSync('npm', ['install', '--silent', '--no-audit', '--no-fund'], {
-      cwd: mcpServerDir,
+      cwd: MCP_SERVER_DIR,
       stdio: 'inherit',
       shell: true,
     });
@@ -267,12 +357,29 @@ async function main() {
       ok('MCP server dependencies installed');
       mcpDepsInstalled = true;
     } else {
-      warn(`npm install failed in ${mcpServerDir} (exit code ${result.status}).`);
+      warn(`npm install failed in ${MCP_SERVER_DIR} (exit code ${result.status}).`);
       warn(`The MCP server WILL NOT WORK until you run this manually:`);
-      warn(`  cd "${mcpServerDir}" && npm install`);
+      warn(`  cd "${MCP_SERVER_DIR}" && npm install`);
     }
   } else {
-    warn(`unity-mcp-pro/server/package.json not found — MCP server not bundled.`);
+    warn(`No package.json in ${MCP_SERVER_DIR} — skipping npm install.`);
+  }
+
+  // ─── Link Unity MCP plugin (live junction → the teammate's clone) ───────
+  head('8. Linking Unity MCP plugin');
+  const pluginDest = path.join(UNITY_PROJECT, 'Packages', PLUGIN_PACKAGE_DIR);
+  let pluginMode = 'none';
+  try {
+    const res = linkPluginIntoUnity(MCP_PLUGIN_DIR, pluginDest);
+    pluginMode = res.mode;
+    if (res.mode === 'junction') {
+      ok(`Junctioned ${pluginDest} → ${MCP_PLUGIN_DIR} (edits in your clone are live in Unity)`);
+    } else {
+      warn(`Symlink not permitted — copied ${res.files} plugin file(s) into ${pluginDest} instead.`);
+      warn(`Edits to your plugin clone won't reach Unity until you re-run setup.js.`);
+    }
+  } catch (err) {
+    warn(`Failed to link/copy the Unity plugin: ${err.message}`);
   }
 
   // ─── Install VRseBot editor helpers ────────────────────────────────────
@@ -304,8 +411,8 @@ async function main() {
   head('Summary');
   ok(`${skillsInstalled} skill file(s) installed`);
   ok(`${helpersInstalled} editor helper(s) installed`);
-  ok(`${mcpFiles} MCP plugin file(s) installed`);
-  ok(`${mcpDepsInstalled ? 'MCP server dependencies installed' : 'MCP server dependencies SKIPPED (install manually)'}`);
+  ok(`MCP server: wired to ${MCP_SERVER_DIR} (${mcpDepsInstalled ? 'deps installed' : 'deps SKIPPED — install manually'})`);
+  ok(`MCP plugin: ${pluginMode === 'junction' ? 'junctioned (live)' : pluginMode === 'copy' ? 'copied (snapshot)' : 'NOT linked'} → Packages/${PLUGIN_PACKAGE_DIR}`);
   ok(`${templates} template(s) rendered`);
   ok(`${backups} file(s) backed up (.pre-vrse-install.bak)`);
 
@@ -329,16 +436,15 @@ async function main() {
   log(`  1. cd "${CONSOLE_HOME}"`);
   log(`  2. npm install   (installs the console's dependencies)`);
   log(`  3. Open Unity on ${UNITY_PROJECT} and wait for the plugin + editor helpers to compile.`);
-  log(`     Look for "[MCP] Unity MCP Pro plugin initialized" in the Unity Console.`);
-  log(`     Open Window → Unity MCP Pro — status should be "Waiting for MCP server..." (yellow).`);
+  log(`     Look for the AnkleBreaker.UnityMCP init line in the Unity Console.`);
   log(`     Confirm the menu "VRseBatch → Run Batch Tasks" exists (proves editor helpers compiled).`);
   log(`  4. npm run dev`);
   log(`  5. Browse to http://localhost:3000`);
-  log(`  6. Start any build → within 3 seconds the Unity MCP Pro window flips to "Connected".`);
+  log(`  6. Start any build → the console spawns the MCP server (mcp__vrsebuilder__*) from your clone.`);
   if (!mcpDepsInstalled) {
     log('');
     warn(`MCP server deps were NOT installed automatically. The console will fail to connect`);
-    warn(`to Unity until you run: cd "${mcpServerDir}" && npm install`);
+    warn(`to Unity until you run: cd "${MCP_SERVER_DIR}" && npm install`);
   }
   log('');
 }

@@ -11,8 +11,12 @@
  *   <unity>/CLAUDE.md      → vrseclaw-kit/templates/unity-CLAUDE.md.template
  *   <console>/.env.local   → vrseclaw-kit/templates/env-local.template
  *   <console>/             → vrseclaw-kit/console/
- *   <mcp dir>/             → vrseclaw-kit/unity-mcp-pro/
  *   <unity>/Assets/Editor  → vrseclaw-kit/vrse-editor-helpers/ (filtered)
+ *
+ * The VrseBuilder MCP server + Unity plugin are NOT extracted into the kit —
+ * they live in independent AutoVRse-Enterprise repos and are cloned by
+ * `setup.js` at install time. To update what `setup.js` pins, edit
+ * `MCP_SERVER_REF` / `MCP_PLUGIN_REF` at the top of `setup.js`.
  *
  * Configurable via env vars or CLI prompts. Run from the repo root:
  *   node tools/extract-templates.js
@@ -53,9 +57,6 @@ const HELPER_EXCLUDE = new Set([
 const CONSOLE_SKIP_DIRS = new Set(['node_modules', '.next', 'data']);
 const CONSOLE_SKIP_FILES = new Set(['.env.local', 'tsconfig.tsbuildinfo']);
 const CONSOLE_SKIP_PREFIX = ['build-log-'];
-
-// MCP dirs to skip
-const MCP_SKIP_DIRS = new Set(['node_modules']);
 
 function walkFiles(root, opts = {}) {
   const out = [];
@@ -124,44 +125,42 @@ async function main() {
     SKILLS_HOME:   path.join(HOME, '.claude', 'skills'),
     CONSOLE_HOME:  'C:/VrseBotConsole',
     UNITY_PROJECT: 'C:/Philips BGS/Philips BGS vrse-builder',
-    MCP_DIR:       'C:/Users/bhara/Downloads/unity-mcp-pro-v1.0.0/unity-mcp-pro-v1.0.0',
+    MCP_SERVER:    'C:/VrseBuilder MCP/vrsebuildersdk-unity-mcp-server/src/index.js',
   };
 
   // Non-interactive mode: if all env vars present OR --yes flag, skip prompts.
   const nonInteractive = process.argv.includes('--yes') ||
     (process.env.SKILLS_HOME && process.env.CONSOLE_HOME &&
-     process.env.UNITY_PROJECT && process.env.MCP_DIR);
+     process.env.UNITY_PROJECT && process.env.MCP_SERVER);
 
-  let SKILLS_HOME, CONSOLE_HOME, UNITY_PROJECT, MCP_DIR;
+  let SKILLS_HOME, CONSOLE_HOME, UNITY_PROJECT, MCP_SERVER;
 
   if (nonInteractive) {
     head('1. Source paths (from env vars, non-interactive)');
     SKILLS_HOME   = path.resolve(process.env.SKILLS_HOME   || defaults.SKILLS_HOME);
     CONSOLE_HOME  = path.resolve(process.env.CONSOLE_HOME  || defaults.CONSOLE_HOME);
     UNITY_PROJECT = path.resolve(process.env.UNITY_PROJECT || defaults.UNITY_PROJECT);
-    MCP_DIR       = path.resolve(process.env.MCP_DIR       || defaults.MCP_DIR);
+    MCP_SERVER    = path.resolve(process.env.MCP_SERVER    || defaults.MCP_SERVER);
     log(`  SKILLS_HOME   = ${SKILLS_HOME}`);
     log(`  CONSOLE_HOME  = ${CONSOLE_HOME}`);
     log(`  UNITY_PROJECT = ${UNITY_PROJECT}`);
-    log(`  MCP_DIR       = ${MCP_DIR}`);
+    log(`  MCP_SERVER    = ${MCP_SERVER}`);
   } else {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     head('1. Source paths on this machine');
-    SKILLS_HOME   = path.resolve(await prompt(rl, 'Path to your skills folder',   process.env.SKILLS_HOME   || defaults.SKILLS_HOME));
-    CONSOLE_HOME  = path.resolve(await prompt(rl, 'Path to your VrseBotConsole',  process.env.CONSOLE_HOME  || defaults.CONSOLE_HOME));
-    UNITY_PROJECT = path.resolve(await prompt(rl, 'Path to your Unity project',   process.env.UNITY_PROJECT || defaults.UNITY_PROJECT));
-    MCP_DIR       = path.resolve(await prompt(rl, 'Path to your Unity MCP install (dir, not the build/index.js)',
-                                              process.env.MCP_DIR || defaults.MCP_DIR));
+    SKILLS_HOME   = path.resolve(await prompt(rl, 'Path to your skills folder',         process.env.SKILLS_HOME   || defaults.SKILLS_HOME));
+    CONSOLE_HOME  = path.resolve(await prompt(rl, 'Path to your VrseBotConsole',        process.env.CONSOLE_HOME  || defaults.CONSOLE_HOME));
+    UNITY_PROJECT = path.resolve(await prompt(rl, 'Path to your Unity project',         process.env.UNITY_PROJECT || defaults.UNITY_PROJECT));
+    MCP_SERVER    = path.resolve(await prompt(rl, 'Path to your VrseBuilder MCP src/index.js (for token substitution only — MCP is NOT extracted into the kit)',
+                                              process.env.MCP_SERVER || defaults.MCP_SERVER));
     rl.close();
   }
-
-  const MCP_SERVER = path.join(MCP_DIR, 'server', 'build', 'index.js');
 
   // Validation
   if (!fs.existsSync(SKILLS_HOME))   { warn(`Skills folder not found: ${SKILLS_HOME}`); }
   if (!fs.existsSync(CONSOLE_HOME))  { warn(`Console folder not found: ${CONSOLE_HOME}`); }
   if (!fs.existsSync(UNITY_PROJECT)) { warn(`Unity project not found: ${UNITY_PROJECT}`); }
-  if (!fs.existsSync(MCP_DIR))       { warn(`MCP install not found: ${MCP_DIR}`); }
+  if (!fs.existsSync(MCP_SERVER))    { warn(`MCP server entry not found: ${MCP_SERVER} — token sub will still work but the path won't resolve on this machine.`); }
 
   const subs = buildSubstitutions({
     SKILLS_HOME, CONSOLE_HOME, UNITY_PROJECT, MCP_SERVER, USER_HOME: HOME,
@@ -217,27 +216,14 @@ async function main() {
     warn(`Skipping console (source missing)`);
   }
 
-  // ─── Extract: MCP server + plugin ───────────────────────────────────────
-  head('5. Extracting Unity MCP Pro');
-  const mcpDst = path.join(REPO_ROOT, 'unity-mcp-pro');
-  let nMcp = 0;
-  if (fs.existsSync(MCP_DIR)) {
-    for (const abs of walkFiles(MCP_DIR, { skipDirs: MCP_SKIP_DIRS })) {
-      const rel = path.relative(MCP_DIR, abs).replace(/\\/g, '/');
-      const dest = path.join(mcpDst, rel);
-      ensureDir(path.dirname(dest));
-      fs.copyFileSync(abs, dest);
-      nMcp++;
-    }
-    ok(`Extracted ${nMcp} MCP file(s) → vrseclaw-kit/unity-mcp-pro/`);
-  } else {
-    warn(`Skipping MCP (source missing)`);
-  }
+  // MCP server + plugin are NOT extracted into the kit. Both repos live under
+  // AutoVRse-Enterprise and are cloned by `setup.js` at install time at the ref
+  // pinned via MCP_SERVER_REF / MCP_PLUGIN_REF in setup.js.
 
   // ─── Extract: editor helpers ────────────────────────────────────────────
   // Top-level only — subdirectories under Assets/Editor/ are usually third-party
   // (e.g., Bakery lighting plugin) and should not ship as part of VRseBot.
-  head('6. Extracting VRseBot editor helpers (top-level only)');
+  head('5. Extracting VRseBot editor helpers (top-level only)');
   const helperDst = path.join(REPO_ROOT, 'vrse-editor-helpers');
   const editorDir = path.join(UNITY_PROJECT, 'Assets', 'Editor');
   let nHelpers = 0, nSkipped = 0;
@@ -275,7 +261,7 @@ async function main() {
   }
 
   // ─── Templates ──────────────────────────────────────────────────────────
-  head('7. Generating templates');
+  head('6. Generating templates');
   const tmplDst = path.join(REPO_ROOT, 'templates');
   ensureDir(tmplDst);
 
@@ -316,7 +302,6 @@ CLAUDE_MODEL=claude-opus-4-7
   head('Summary');
   ok(`Skills:            ${nSkills} files`);
   ok(`Console:           ${nConsole} files`);
-  ok(`MCP Pro:           ${nMcp} files`);
   ok(`Editor helpers:    ${nHelpers} files`);
   log('');
   log(`${c.dim}Next steps:${c.reset}`);

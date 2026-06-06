@@ -20,8 +20,8 @@ VRse Module Specs are YAML files that describe a VR training module at high leve
 1. Parse the YAML spec — identify objects, chapters, moments, custom scripts
 2. Create chapter containers under `QueryObjects`: name format `"CHAPTER N - {CHAPTER_NAME_UPPER}"`
 3. Create each object in `objects` using the type → recipe mapping below
-4. If `custom_scripts` present: write C# files → `refresh_asset_db` → `attach_script` (sequential, never batched)
-5. Save scene → `get_components("QueryObjectsIdManager")` to read ID map
+4. If `custom_scripts` present: write C# files → `unity_execute_menu_item("Assets/Refresh")` → script attach (sequential, never batched)
+5. Save scene → `unity_gameobject_components(gameObjectPath: "QueryObjectsIdManager")` to read ID map
 6. Generate Story JSON v2 (story section + resolved IDs), write to file
 7. Validate
 

@@ -12,7 +12,7 @@ disable-model-invocation: true
 1. **Bootstrap** — run Recipe 0 (FRAMEWORK SYSTEMS + QueryObjects + PlayerSpawnManager)
 2. **Chapter containers** — create empty GameObjects under `QueryObjects` named `"CHAPTER N - NAME"`
 3. **Each object** — create primitive/prefab → select → convert → add `GameObjectQuery`
-4. **Read IDs** — `save_scene` then `get_components("QueryObjectsIdManager")`
+4. **Read IDs** — `unity_scene_save` then `unity_gameobject_components("QueryObjectsIdManager")`
 5. **Use IDs** — in Story JSON `ID` field or `"Name#$ID"` in Data cross-references
 
 **Full MCP sequences per object type:** `{{SKILLS_HOME}}/setting-up-vrse-scenes/object-recipes.md`
@@ -66,7 +66,7 @@ Scene Root
 | Physical press button | BuildingBlock: PhysicalButton | instantiate prefab |
 | Animate on place | BuildingBlock: PlaceAndAnimate | instantiate prefab |
 | UI button control | BuildingBlock: UIButtonWithCanvas | instantiate prefab |
-| Spawn/Despawn only | SimpleVRseObject | `add_component GameObjectQuery` |
+| Spawn/Despawn only | SimpleVRseObject | `unity_component_add GameObjectQuery` |
 | Ghost highlight (translucent preview) | SimpleVRseObject | `DuplicateFromArtScene` + transparent material + GOQ |
 | Tooltip (UI hint near object) | SimpleVRseObject | Create under `#h3 UI` + GOQ |
 
@@ -96,10 +96,10 @@ All converters operate on `Selection.activeGameObject` — **select the object v
 
 1. `QueryObjectsIdManager.InitialiseQueryObjectsList()` runs on Awake automatically
 2. Each `GameObjectQuery` gets a unique 6-digit ID
-3. `get_components("QueryObjectsIdManager")` → read the query list for IDs
+3. `unity_gameobject_components("QueryObjectsIdManager")` → read the query list for IDs
 4. Use IDs in Story JSON or use `ID: -1` + `Query: "ObjectName"` for runtime name resolution
 
-**Handoff to Story JSON generation:** Provide a flat map of `objectName → ID (number)` built from `LastGOQIds.json`. The pipeline (Step 5) constructs this as `ID_MAP`. For standalone use, read IDs via `get_components("QueryObjectsIdManager")` on the FRAMEWORK SYSTEMS object.
+**Handoff to Story JSON generation:** Provide a flat map of `objectName → ID (number)` built from `LastGOQIds.json`. The pipeline (Step 5) constructs this as `ID_MAP`. For standalone use, read IDs via `unity_gameobject_components("QueryObjectsIdManager")` on the FRAMEWORK SYSTEMS object.
 
 ## Configuring PlaceAndAnimate Animation Paths
 
@@ -116,14 +116,14 @@ After instantiating `PlaceAndAnimate_Block`, configure the animation paths using
 
 ### Step-by-step MCP Sequence
 
-1. **Read current transform** of the target object via `get_components(path: "ObjPath", component: "Transform")`
+1. **Read current transform** of the target object via `unity_gameobject_components(path: "ObjPath", component: "Transform")`
 2. **Detect mechanic type** from storyboard using the decision table below
 3. **Look up recipe** in `building-blocks-catalog.md` → "PlaceAndAnimate Animation Path Recipes"
 4. **Compute path points** — substitute the object's actual position/rotation/scale into the recipe template
 5. **Write a `[MenuItem]`** to `TempVRseConverter.cs` calling `PlaceAndAnimateConfigurator.ConfigurePath()` with the computed values
-6. **`refresh_asset_db`** → wait for compilation
-7. **`execute_menu_item("VRseTemp/ConfigPAA_YourName")`**
-8. **Verify:** `get_components(path: "ObjPath", component: "MetaXRPlaceAndAnimate")` — confirm `_animationPaths` has entries
+6. **`unity_execute_menu_item("Assets/Refresh")`** → wait for compilation
+7. **`unity_execute_menu_item("VRseTemp/ConfigPAA_YourName")`**
+8. **Verify:** `unity_gameobject_components(path: "ObjPath", component: "MetaXRPlaceAndAnimate")` — confirm `_animationPaths` has entries
 
 ### Decision Table: Storyboard Keyword to Recipe
 
@@ -143,16 +143,16 @@ Instead of writing a `[MenuItem]`, you can set the config as JSON in EditorPrefs
 // Set via create_script or a one-liner menu item:
 EditorPrefs.SetString("VRse_PlaceAndAnimateConfig", "{\"targetObject\":\"QueryObjects/.../Screw\",\"paths\":[{\"pathName\":\"ScrewTighten\",\"triggerColliderPath\":\"QueryObjects/.../Screw/PAATrigger\",\"curveDuration\":1.0,\"points\":[{\"position\":\"0,1,0\",\"rotation\":\"0,0,0\",\"scale\":\"1,1,1\"},{\"position\":\"0,1,0\",\"rotation\":\"0,0,-90\",\"scale\":\"1,1,1\"}]}]}");
 ```
-Then: `execute_menu_item("VRseTemp/Configure PlaceAndAnimate")`
+Then: `unity_execute_menu_item("VRseTemp/Configure PlaceAndAnimate")`
 
 The `[MenuItem]` approach is preferred (no JSON escaping, more readable in TempVRseConverter.cs).
 
 ## Critical Rules
 
 1. **Objects MUST be under `QueryObjects`** — ID manager only scans there.
-2. **Converters do NOT add `GameObjectQuery`** — always add it as a separate `add_component` step after conversion.
-3. **Never manually add** `MetaXRGrabbableWrapper`, `MetaXRBaseItem`, or `MetaXRPlacePointWrapper` via `add_component` — use converters only. Manual addition produces incomplete wiring and breaks at runtime.
-4. **Guard before converting** — run `get_components` first; if `IGrabbableWrapper` / `IBaseItem` / `IPlacePointWrapper` already exists, skip the converter call.
+2. **Converters do NOT add `GameObjectQuery`** — always add it as a separate `unity_component_add` step after conversion.
+3. **Never manually add** `MetaXRGrabbableWrapper`, `MetaXRBaseItem`, or `MetaXRPlacePointWrapper` via `unity_component_add` — use converters only. Manual addition produces incomplete wiring and breaks at runtime.
+4. **Guard before converting** — run `unity_gameobject_components` first; if `IGrabbableWrapper` / `IBaseItem` / `IPlacePointWrapper` already exists, skip the converter call.
 5. **Duplicate names under `QueryObjects`** → new unique ID assigned; avoid duplicates.
 6. **Save scene before reading IDs** — map is stale until saved.
 7. **Highlighter removal is expected** — all converters call `VRBToolUtility.RemoveDefaultObjectHighlighter()` automatically; do not attempt to restore it.

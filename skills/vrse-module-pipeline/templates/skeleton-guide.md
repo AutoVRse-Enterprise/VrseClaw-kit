@@ -314,7 +314,7 @@ For N > 2 steps, append more `triggerActionSets` entries and matching Spawn/Desp
 
 ## Pattern 6 — Pivot/rotate (e.g., turning a wheel, opening a door)
 
-Used when the object is a `pivot` type. Trigger fires when rotation reaches a threshold. Requires `MetaXRPivotRotateLimiter` on the object (added via `add_component` post-batch).
+Used when the object is a `pivot` type. Trigger fires when rotation reaches a threshold. Requires `MetaXRPivotRotateLimiter` on the object (added via `unity_component_add` post-batch).
 
 ```json
 {

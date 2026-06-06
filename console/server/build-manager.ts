@@ -799,7 +799,10 @@ class BuildManager extends EventEmitter {
       const mcpServerPath = process.env.UNITY_MCP_SERVER_PATH?.trim();
       const mcpServers = mcpServerPath
         ? {
-            'unity-mcp-pro': {
+            // Key = the MCP tool-call prefix the agent sees (mcp__<key>__*). Must be 'vrsebuilder'
+            // to match the renamed interactive .mcp.json key — the server binary is VrseBuilder MCP
+            // (path from UNITY_MCP_SERVER_PATH), so an honest label avoids the "looks like old unity-mcp-pro" confusion.
+            'vrsebuilder': {
               type: 'stdio' as const,
               command: 'node',
               args: [mcpServerPath],

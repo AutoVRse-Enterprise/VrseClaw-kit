@@ -1,0 +1,8 @@
+{
+  "enabledMcpjsonServers": ["vrsebuilder"],
+  "permissions": {
+    "allow": [
+      "mcp__vrsebuilder__*"
+    ]
+  }
+}

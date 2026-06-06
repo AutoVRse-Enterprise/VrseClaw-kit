@@ -195,11 +195,16 @@ Each chapter has `## Objects`:
 | `forceps` | `forceps` | ForcepsTrigger interactions |
 
 Parse modifiers:
-- `[source: X]` → `source_object: X` (triggers Recipe 2b — duplicate from art scene)
+- `[source: X]` → `source_object: X` (triggers Recipe 2b — duplicate from art scene). **`[source:]` is optional in the storyboard** and is normally bound in the VRseBot console's catalog **source picker** before the build (it writes `[source:]` for you, by exact name from a scan of the raw art scene — no GRB_/TCH_ prefixes required). Do NOT invent or guess an exact art name to fill a missing source. If a source-requiring object (`grabbable`/`touchable`/`simple`/`pivot`/`forceps`) reaches the build with no `source_object`, HALT and tell the author to bind it via the picker — never substitute a placeholder.
 - `[source_parent: P]` → `source_parent: P` (used by preflight to disambiguate when `source` matches multiple art objects under different parents)
 - `[position: x, y, z]` → `position: [x, y, z]`
 - `[at: description]` → `spatial_hint: "description"` (e.g., `[at: on Table rack]`, `[at: near GateValve]`) — used by Step 4.5 spatial placement to auto-compute position
 - `[allows: X]` → `properties.allowed_grabbables: [X]`
+- `[on: SurfaceName]` *(placepoint only)* → `properties.on_surface: SurfaceName`. Opts the placepoint into the **spatial-inference path** — the pipeline computes the snap pose by raycasting onto the named surface's top and sizes the trigger collider from the allowed grabbable. No `_PP` marker required.
+
+**Placepoint task emission rule:**
+- Placepoint with `[on:]` AND `[allows:]` → emit `create_placepoint_spatial` batch task with `on` = surface name, `allows` = CSV of grabbable names. Marker is NOT required.
+- Placepoint without `[on:]` → emit `create_placepoint` (legacy path). Marker (`<name>_PP` in art scene) is required, else the build HALTs.
 
 **Naming axis (mandatory):** the YAML spec MUST set `vrse_name: <logical_name>` for every object — i.e., the dev-scene name always matches the logical name written before the type in the `## Objects` line. This eliminates the historical class of silent runtime "object not found" failures caused by logical/vrse_name divergence.
 
@@ -243,10 +248,42 @@ USAGE MAP:
 5. Object stays alive between first and last use — NO intermediate despawn/respawn between chapters
 
 ### 1d: Parse Spawn Points section
+
+Each chapter has `## Spawn Points`:
 ```
-- SP_Name: Description
+- SP_Name: Description                                     # marker-based (legacy)
+- SP_Name: Description  [near: ObjectA, ObjectB, ...]      # spatial-inference (no marker required)
 ```
-→ Add to YAML `spawn_points` list. Referenced by `Teleport: SP_Name`.
+
+**Parser logic:**
+1. Split the line on the first `:` → name (left), rest (right).
+2. From the right side, extract bracketed modifier `[near: A, B, ...]` if present (CSV of interactable names). Remove brackets and split on commas, trimming whitespace.
+3. The remaining text (after stripping modifiers) is the description.
+
+Emit into the YAML `spawn_points` list:
+
+```yaml
+spawn_points:
+  - name: "ToolArea_SP"
+    description: "Pickup area for tools"
+    near: ["GRB_Allen_Key_No._03", "GRB_Allen_Key_No._2.5"]   # only present if [near:] was specified
+  - name: "Legacy_SP"
+    description: "Marker-based — no [near:] required"
+    # no `near` field — pipeline emits create_spawn_point and relies on art-scene marker
+```
+
+**Downstream task emission** (the pipeline's Step 2 — `vrse-module-pipeline` reads these from the YAML and writes `batch_tasks.json`):
+
+| YAML spawn point shape | Emitted batch task |
+|---|---|
+| has `near` (one or more names) | `create_teleport_target` with `near` as CSV string |
+| no `near` (legacy / marker-based) | `create_spawn_point` (existing behavior — relies on art-scene marker or name-prefix match) |
+
+**The author does NOT specify distance, yaw, or hand approach.** The `create_teleport_target` task derives all of these from the `near` targets' bounds — standing distance comes from the cluster radius, yaw faces the focus point, the approach direction is chosen by a ring-search scoring floor planarity + LoS + clearance. See `Assets/Editor/VRseBatchSetup.cs::ResolveTeleportTransform`.
+
+**HALT rule:** a spawn point with neither an art-scene marker (or name-prefix match) NOR a `[near:]` hint cannot be placed. The pipeline's `create_spawn_point` task will fail at execution time with its existing error. Do not silently substitute a default position.
+
+Referenced downstream by `Teleport: SP_Name` action keywords in lifecycle sections (existing behavior — name resolution is identical for both task types).
 
 ### 1e: Auto-discovery fallback
 If no `## Objects` section, infer type from interactions (legacy format):
@@ -260,7 +297,7 @@ If no `## Objects` section, infer type from interactions (legacy format):
 | `Trigger: User rotates X` | `pivot` |
 | Only Spawn/Despawn, no trigger | `simple` |
 
-Also check scene for `VRseInteractableMarker` components via `get_hierarchy`.
+Also check scene for `VRseInteractableMarker` components via `unity_scene_hierarchy`.
 
 ---
 
@@ -432,6 +469,8 @@ Applied to `Trigger: User grabs X` when a hand modifier is present:
 | Duplicate object name in scene | Append `_N` suffix to deduplicate, add comment |
 | Missing `## Objects` section | Fall back to inference from trigger descriptions |
 | Missing `## Spawn Points` section | Extract spawn point names from `Teleport:` actions |
+| Spawn point with no marker AND no `[near:]` hint | **HALT** — author must either place an `_SP` marker in the art scene OR add `[near: ObjA, ObjB, ...]` so the spatial algorithm has a target. The pipeline never silently picks a position. |
+| Placepoint with no `_PP` marker AND no `[on:]` hint | **HALT** — author must either place a `<name>_PP` marker in the art scene OR add `[on: SurfaceName]` so the spatial algorithm can find a surface. The pipeline never silently falls back to the default `(0, 1, 1.5)` position. |
 
 ---
 
@@ -511,7 +550,10 @@ objects:
 
 spawn_points:
   - name: "SP_Start"
-    description: "Starting position"
+    description: "Starting position"        # legacy — relies on art-scene marker or name-prefix match
+  - name: "ToolArea_SP"
+    description: "Pickup area for tools"
+    near: ["GRB_Allen_Key_No._03", "GRB_Allen_Key_No._2.5"]   # → spatial inference (create_teleport_target)
 
 story:
   chapters:

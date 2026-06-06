@@ -2,6 +2,8 @@
 
 Next.js 15 App Router + TypeScript + WebSocket + SQLite. Local webapp that runs Claude Code sessions via `@anthropic-ai/claude-agent-sdk` (Pro plan OAuth, zero API cost), streaming real-time VRse module build progress to the browser.
 
+The console talks to Unity through the VrseBuilder MCP server (key `vrsebuilder`; tool prefix `mcp__vrsebuilder__*`). The MCP source lives in two AutoVRse-Enterprise repos and is cloned by `setup.js` — it is NOT vendored in this kit.
+
 ## VRseClaw Ecosystem Map
 
 These are the projects that make up VRseClaw. **Read their CLAUDE.md before answering questions about them** — don't guess from memory.
@@ -31,7 +33,7 @@ These are the projects that make up VRseClaw. **Read their CLAUDE.md before answ
 | TempVRseConverter.cs helpers | `C:/VrseBot/Assets/Editor/TempVRseConverter.cs` |
 | Unity template scene | `C:/VrseBot/Assets/VRseBuilder/_Core/Runtime/Scenes/TemplateScene/` |
 | Story JSON schema (C# source of truth) | `C:/VrseBot/Assets/VRseBuilder/_Core/Runtime/Scripts/Framework/Story/JsonClasses.cs` |
-| MCP server source (unity-mcp-pro) | Path from `UNITY_MCP_SERVER_PATH` in `.env.local` |
+| MCP server source (vrsebuildersdk-unity-mcp-server) | Path from `UNITY_MCP_SERVER_PATH` in `.env.local` (cloned by `setup.js`) |
 
 ## Commands
 

@@ -88,16 +88,19 @@ Use these instead of manually wiring components for complex interaction types.
 After instantiating the prefab, configure animation paths using `PlaceAndAnimateConfigurator.cs` (`Assets/Editor/PlaceAndAnimateConfigurator.cs`).
 
 **MCP sequence for all recipes:**
-1. Read the object's current transform: `get_components(path: "TargetObj", component: "Transform")`
+1. Read the object's current transform: `unity_gameobject_components(path: "TargetObj", component: "Transform")`
 2. Create a trigger collider child (if not using an existing one):
    ```json
-   { "method": "add_gameobject", "params": { "name": "PAATrigger", "parent": "QueryObjects/.../TargetObj", "type": "Empty" }}
-   { "method": "add_collider", "params": { "game_object_path": "QueryObjects/.../TargetObj/PAATrigger", "type": "Box", "is_trigger": true, "size": "0.05,0.05,0.05" }}
+   { "method": "unity_gameobject_create", "params": { "name": "PAATrigger", "parent": "QueryObjects/.../TargetObj", "type": "Empty" }}
+   { "method": "unity_component_add", "params": { "gameObjectPath": "QueryObjects/.../TargetObj/PAATrigger", "componentType": "BoxCollider" }}
+   // Then configure the collider:
+   { "method": "unity_component_set_property", "params": { "gameObjectPath": "QueryObjects/.../TargetObj/PAATrigger", "componentType": "BoxCollider", "propertyName": "isTrigger", "value": true }}
+   { "method": "unity_component_set_property", "params": { "gameObjectPath": "QueryObjects/.../TargetObj/PAATrigger", "componentType": "BoxCollider", "propertyName": "size", "value": {"x": 0.05, "y": 0.05, "z": 0.05} }}
    ```
 3. Append a `[MenuItem]` to `TempVRseConverter.cs` calling `PlaceAndAnimateConfigurator.ConfigurePath()` (see recipe templates below)
-4. `refresh_asset_db` → wait for compilation
-5. `execute_menu_item("VRseTemp/ConfigPAA_YourName")`
-6. Verify: `get_components(path: "TargetObj", component: "MetaXRPlaceAndAnimate")`
+4. `unity_unity_execute_menu_item("Assets/Refresh")` → wait for compilation
+5. `unity_execute_menu_item("VRseTemp/ConfigPAA_YourName")`
+6. Verify: `unity_gameobject_components(path: "TargetObj", component: "MetaXRPlaceAndAnimate")`
 
 #### Recipe: Screw Tighten (Clockwise)
 
@@ -202,4 +205,4 @@ Same pattern as Slide Insert but typically along Z: `POS_Z + SLIDE_DISTANCE`.
 | Standard interaction pattern (valve, button, forceps) | Custom behavior needed |
 | You want pre-configured component wiring | You need fine-grained control |
 
-> **Tip:** BuildingBlocks are instantiated via MCP `instantiate_prefab`. After instantiation, parent under `QueryObjects` and verify `GameObjectQuery` component is present. Some blocks may need the component added manually.
+> **Tip:** BuildingBlocks are instantiated via MCP `unity_asset_instantiate_prefab`. After instantiation, parent under `QueryObjects` and verify `GameObjectQuery` component is present. Some blocks may need the component added manually.

@@ -69,11 +69,12 @@ Declared under `## Objects` per chapter. Each line:
 **Types:** `grabbable`, `placepoint`, `touchable`, `simple`, `pivot`, `forceps`
 
 **Modifiers:**
-- `[source: ArtScenePropName]` — duplicate from art scene. **MUST match the EXACT art scene object name** (check Art Object Registry in preflight)
+- `[source: ArtScenePropName]` — duplicate from art scene. **Optional in the storyboard.** When present it MUST match the EXACT art scene object name (check the Art Object Registry / scene scan). When omitted, the object is *unsourced* — the VRseBot console's catalog **source picker** binds it to a real scanned art object before the build (writing `[source:]` for you). The art scene does **not** need GRB_/TCH_/PP_/SP_ prefixes — sourcing is by exact name + the `(type)` declaration, not by naming convention.
 - `[source_parent: ParentName]` — disambiguate when art scene has multiple objects with the same `source` name under different parents (e.g., `[source_parent: Door C]`). **Required** by the Stage 0 preflight whenever `source` matches more than one art object.
 - `[position: x, y, z]` — explicit world position (optional — if omitted, pipeline auto-computes from scene geometry)
 - `[at: description]` — spatial placement hint (e.g., `[at: on Table rack]`, `[at: near GateValve]`, `[at: on lower shelf]`). Guides auto-placement when no explicit position is given
 - `[allows: GrabbableName]` — for placepoints: which grabbable fits
+- `[on: SurfaceName]` *(placepoint only)* — opts the placepoint into **spatial inference** with no `_PP` marker required. The pipeline raycasts onto the named surface's top to compute the snap pose and sizes the trigger collider from the `[allows:]` grabbable's bounds × 1.15 (clamped to 0.1–1.0 m per axis). Author specifies only the surface; position, rotation, and collider size are all auto-derived. Marker still wins if present.
 
 > **Auto-rule (grab-lock + placepoint):** if a placepoint's `[allows: X]` grabbable is `GrabLock`-ed anywhere in the storyboard, the spec interpreter automatically emits `properties.force_place: true, properties.held_place_only: false` on the placepoint object in the YAML spec (and downstream `batch_tasks.json`). This is necessary because grab-locked grabbables cannot be released — the default `MetaXRPlacePointWrapper` settings (`forcePlace=false, heldPlaceOnly=true`) require a release gesture to snap, which fails. The auto-rule routes the snap through `OnTriggerStay`, which fires while the locked object is in the trigger volume regardless of held state. No storyboard modifier is needed; detection is automatic. To opt out for a specific placepoint (rare), edit the generated YAML and set `properties.force_place: false` before handing off to the pipeline.
 
@@ -84,12 +85,13 @@ Declared under `## Objects` per chapter. Each line:
 - GateValveWheel (pivot)
 - LockoutCover (grabbable) [source: LOTO_Cover_Prop]
 - LockoutCoverPP (placepoint) [allows: LockoutCover]
+- PP_AllenKey3mm (placepoint) [allows: AllenKey3mm] [on: ToolTray]    # spatial inference — no _PP marker needed
 - WaterGaugeButton (touchable) [position: 2.0, 1.5, 3.0]
 - StatusPanel (simple)
 - GRB_SafetyDoor_C (pivot) [source: GRB_SafetyDoor_D] [source_parent: Door C]   # logical = dev-scene name; source bridges to art
 ```
 
-> **Important:** The `source` modifier must always be the EXACT name as it appears in the art scene. If the art scene doesn't have an object matching `source`, the build will HALT at preflight. When in doubt, leave `source` blank and let the pipeline discover names via the Art Object Registry scan.
+> **Important:** When a `source` modifier IS present it must be the EXACT name as it appears in the art scene; a non-matching `source` HALTs at preflight. When in doubt, **leave `source` off** — an unsourced object is valid, and the console source picker (or the Art Object Registry scan) binds it to a real scanned object before the build. Do not invent or guess exact art names; prefer binding from the catalog. Art-scene naming prefixes (GRB_/TCH_/…) are **not** required.
 
 ---
 
@@ -98,16 +100,35 @@ Declared under `## Objects` per chapter. Each line:
 Declared under `## Spawn Points` per chapter:
 
 ```
-- SP_Name: Description of location
+- SP_Name: Description of location [optional modifiers]
 ```
 
-**Example:**
+**Modifiers:**
+- `[near: ObjectA, ObjectB, ...]` — CSV of interactable names the player should stand near. **Enables spatial inference** — the pipeline computes position, rotation, standing distance, and approach direction automatically from the listed objects' bounds and the surrounding scene geometry. No art-scene marker required.
+
+**Resolution priority** (the pipeline tries these in order):
+1. Art-scene marker GameObject matching the SP name (e.g., `GateValve_SP`).
+2. Name-prefix match (`GateValve_SP` → `GateValve`).
+3. `[near: ...]` spatial inference.
+4. **HALT** — author must add a marker or a `[near:]` hint.
+
+**The author never specifies distance, yaw, or hand approach.** The system computes them from the `near` targets' bounds and the floor geometry:
+- Standing distance = cluster horizontal extent + ~0.5m, clamped to a comfortable arm-reach range.
+- Yaw = level rotation (no pitch/roll) facing the centroid of the `near` targets.
+- Approach direction = ring-search picks the candidate with the best floor planarity, line-of-sight to the targets, and footprint clearance.
+
+**Examples:**
 ```
-- GateValve_SP: Near gate valve station
-- MCQ_SP: MCQ evaluation area
+- GateValve_SP: Near gate valve station                                    # legacy — needs GateValve_SP marker in art scene
+- MCQ_SP: MCQ evaluation area                                              # legacy — needs MCQ_SP marker
+- ToolArea_SP: Pickup area for tools  [near: GRB_Allen_Key_03, GRB_Allen_Key_25]   # spatial inference
+- Console_SP: In front of the cover   [near: GRB_Front Cover, GRB_Banana Cover]    # spatial inference
+- ControlRoom_SP: At the power button [near: TCH_On Button]                        # spatial inference
 ```
 
-Referenced by `Teleport: SP_Name` in lifecycle sections.
+Referenced by `Teleport: SP_Name` in lifecycle sections regardless of how the SP was placed — the runtime sees only the resolved GameObjectQuery ID.
+
+**Verification:** after the pipeline runs, `VRseBatch/Validate Teleport Reachability` checks every spatial-inference spawn point — for each `near` target it confirms the player can reach (≤1.4m) and see (head-height line-of-sight) the target from the spawn point. Failures halt the build at pipeline Step 6.6.
 
 ---
 

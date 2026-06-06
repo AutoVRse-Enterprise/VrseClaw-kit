@@ -1,11 +1,11 @@
 # Philips BGS VRse Builder — Unity VR Training Module Builder
 
-Unity project for building VRse interactive VR training modules. You interact with Unity via MCP tools (unity-mcp-pro server). Skills in `~/.claude/skills/` provide the full pipeline — read them before starting.
+Unity project for building VRse interactive VR training modules. You interact with Unity via MCP tools served by the VrseBuilder MCP server (tool prefix `mcp__vrsebuilder__*`). Skills in `~/.claude/skills/` provide the full pipeline — read them before starting.
 
 ## Environment
 
 - Platform: Windows 11, Unity project at `{{UNITY_PROJECT}}`
-- MCP server: `unity-mcp-pro` (configured in `.mcp.json`)
+- MCP server: `vrsebuilder` (configured in `.mcp.json` → spawns `node {{MCP_SERVER}}`)
 - Template scene: `Assets/VRseBuilder/_Core/Runtime/Scenes/TemplateScene/VrseBuilderTemplateScene.unity`
 - Helper scripts:
   - `Assets/Editor/VRseBatchSetup.cs` — **PRIMARY** data-driven batch executor. Reads `Assets/Editor/batch_tasks.json` and runs object setup via `VRseBatch/Run Batch Tasks`. Use for all new builds.
@@ -152,7 +152,7 @@ The pipeline does NOT inspect the dev scene to "guess" whether it's a resume. Th
 
 ## Spatial Placement Tools (Custom MCP — 6 tools)
 
-Added to unity-mcp-pro for auto-placing interactables based on scene geometry:
+Added to the VrseBuilder MCP for auto-placing interactables based on scene geometry:
 
 | Tool | Purpose |
 |------|---------|
@@ -165,7 +165,7 @@ Added to unity-mcp-pro for auto-placing interactables based on scene geometry:
 
 **Used in pipeline Step 4.5 as a LAST-RESORT FALLBACK ONLY.** Most builds never reach this step — the batch executor's 3-tier resolution (explicit anchor → source world transform → name-prefix match) handles placement for typical modules. Spatial tools fire only when no source / marker / prefix-match exists for an object.
 
-**Source files:** `Packages/unity-mcp-pro-plugin/Editor/Commands/SpatialCommands.cs` (C#), `server/src/tools/spatial-tools.ts` (Node.js)
+**Source files:** `Packages/anklebreaker-unity-mcp/Editor/MCPSpatialCommands.cs` (C#), `src/tools/vrse-spatial-tools.js` (Node.js)
 
 ## Do NOT
 

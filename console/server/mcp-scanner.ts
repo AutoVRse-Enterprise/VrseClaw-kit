@@ -1,7 +1,11 @@
 /**
- * MCP Scene Scanner — spawns unity-mcp-pro as a child process and queries
- * the Unity scene for art objects via find_gameobjects.
+ * MCP Scene Scanner — spawns the VrseBuilder MCP server as a child process and
+ * queries the Unity scene for art objects via unity_search_all_loaded_scenes.
  * Returns an ArtSceneCatalog without needing a full Claude Agent SDK session.
+ *
+ * Migrated unity-mcp-pro → VrseBuilder MCP: find_gameobjects →
+ * unity_search_all_loaded_scenes, get_hierarchy → unity_scene_hierarchy,
+ * get_components → unity_gameobject_components, open_scene → unity_scene_open.
  */
 
 import { spawn, type ChildProcess } from 'child_process';
@@ -184,9 +188,9 @@ async function waitForUnityConnection(client: McpClient): Promise<void> {
   let lastError: unknown = null;
   while (Date.now() < deadline) {
     try {
-      await client.callTool('find_gameobjects', {
-        query: '___vrseclaw_ping___',
-        max_results: 1,
+      await client.callTool('unity_search_all_loaded_scenes', {
+        name_pattern: '___vrseclaw_ping___',
+        limit: 1,
         include_inactive: false,
       });
       // Any response (even an empty one) means Unity is attached.
@@ -303,8 +307,40 @@ const ART_HIERARCHY_ROOTS = ['#h1Meshes', '#h1 Meshes', 'Art', 'ArtScene', 'Mesh
 interface FindResult {
   name: string;
   path: string;
-  childCount: number;
+  /** Not provided by unity_search_all_loaded_scenes; derived from hierarchy where needed. */
+  childCount?: number;
   active?: boolean;
+  sceneName?: string;
+}
+
+/**
+ * Query GameObjects across all loaded scenes via the VrseBuilder MCP parity tool
+ * `unity_search_all_loaded_scenes` (replaces unity-mcp-pro `find_gameobjects`).
+ * Maps the old params (query→name_pattern, max_results→limit) and unwraps the new
+ * `{ matches: [...] }` response shape. JSON parse failures yield []; connection
+ * errors (thrown by callTool) propagate to the caller.
+ */
+async function searchLoadedScenes(
+  client: McpClient,
+  namePattern: string,
+  limit: number,
+  opts: { includeInactive?: boolean; regex?: boolean } = {},
+): Promise<FindResult[]> {
+  const raw = await client.callTool('unity_search_all_loaded_scenes', {
+    name_pattern: namePattern,
+    limit,
+    include_inactive: opts.includeInactive ?? true,
+    ...(opts.regex ? { regex: true } : {}),
+  });
+  try {
+    // VrseBuilder MCP wraps every tool payload as { success, data: <C# result> };
+    // unity-mcp-pro returned the C# result unwrapped. Unwrap .data when present.
+    const root = JSON.parse(raw) as { data?: { matches?: FindResult[] }; matches?: FindResult[] };
+    const payload = root?.data ?? root;
+    return payload?.matches ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -318,50 +354,30 @@ export async function scanArtCatalog(): Promise<ArtSceneCatalog> {
   // only JSON parse failures are swallowed (in which case that prefix just
   // contributes zero results).
   const queries = ART_PREFIXES.map(async (prefix) => {
-    const raw = await client.callTool('find_gameobjects', {
-      query: prefix,
-      max_results: 500,
-      include_inactive: true,
-    });
-    try {
-      const data = JSON.parse(raw) as { results?: FindResult[] };
-      return (data.results ?? []).filter(r => r.name.startsWith(prefix));
-    } catch {
-      return [];
-    }
+    const matches = await searchLoadedScenes(client, prefix, 500, { includeInactive: true });
+    return matches.filter(r => r.name.startsWith(prefix));
   });
 
   const resultSets = await Promise.all(queries);
   let allResults = resultSets.flat();
 
   // Fallback: if no prefixed objects, search under known art hierarchy roots.
-  // Per-root try/catch only swallows the "root not found" case — connection
-  // errors will surface when the next client.callTool() is invoked.
+  // Connection errors surface from searchLoadedScenes; parse failures yield [].
   if (allResults.length === 0) {
     for (const rootName of ART_HIERARCHY_ROOTS) {
-      const raw = await client.callTool('find_gameobjects', {
-        query: rootName, max_results: 1, include_inactive: true,
-      });
-      let rootObj: FindResult | undefined;
-      try {
-        const data = JSON.parse(raw) as { results?: FindResult[] };
-        rootObj = data.results?.find(r => r.name === rootName);
-      } catch {
-        continue;
-      }
-      if (rootObj && rootObj.childCount > 0) {
-        const descRaw = await client.callTool('find_gameobjects', {
-          query: '', max_results: 500, include_inactive: true,
-        });
-        try {
-          const descData = JSON.parse(descRaw) as { results?: FindResult[] };
-          allResults = (descData.results ?? []).filter(r =>
-            r.path.startsWith(rootObj!.path + '/') &&
-            r.path.split('/').length <= rootObj!.path.split('/').length + 3
-          );
-        } catch {
-          allResults = [];
-        }
+      const rootMatches = await searchLoadedScenes(client, rootName, 5, { includeInactive: true });
+      const rootObj = rootMatches.find(r => r.name === rootName);
+      if (!rootObj) continue;
+      // unity_search_all_loaded_scenes requires a non-empty name_pattern (an empty
+      // pattern errors), so enumerate every object with a match-any regex, then
+      // scope by path prefix to this root's direct/2nd-level descendants.
+      const descendants = await searchLoadedScenes(client, '.', 500, { includeInactive: true, regex: true });
+      const scoped = descendants.filter(r =>
+        r.path.startsWith(rootObj.path + '/') &&
+        r.path.split('/').length <= rootObj.path.split('/').length + 3
+      );
+      if (scoped.length > 0) {
+        allResults = scoped;
         break;
       }
     }
@@ -408,6 +424,7 @@ interface HierarchyNode {
   path: string;
   children?: HierarchyNode[];
   components?: string[];
+  active?: boolean;
 }
 
 /** Batch an array into chunks of a given size */
@@ -474,7 +491,7 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
     if (scenePath) {
       console.log(`[McpScanner] Opening scene: ${scenePath}`);
       try {
-        await client.callTool('open_scene', { path: scenePath });
+        await client.callTool('unity_scene_open', { path: scenePath });
         // Wait briefly for scene to finish loading
         await new Promise(resolve => setTimeout(resolve, 2000));
       } catch (err) {
@@ -487,17 +504,8 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
     // Step 1: Find all objects by prefix. Connection errors propagate;
     // only JSON parse failures are swallowed.
     const queries = ART_PREFIXES.map(async (prefix) => {
-      const raw = await client.callTool('find_gameobjects', {
-        query: prefix,
-        max_results: 500,
-        include_inactive: true,
-      });
-      try {
-        const data = JSON.parse(raw) as { results?: FindResult[] };
-        return (data.results ?? []).filter(r => r.name.startsWith(prefix));
-      } catch {
-        return [];
-      }
+      const matches = await searchLoadedScenes(client, prefix, 500, { includeInactive: true });
+      return matches.filter(r => r.name.startsWith(prefix));
     });
 
     const resultSets = await Promise.all(queries);
@@ -505,41 +513,24 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
 
     // Fallback: if no prefixed objects found, search for objects under known
     // art hierarchy roots (e.g. #h1Meshes in Philips BGS projects).
-    // Connection errors propagate; only the "root missing / bad JSON" case is caught.
+    // Connection errors propagate from searchLoadedScenes; parse failures yield [].
     if (allResults.length === 0) {
       console.log('[McpScanner] No prefixed art objects found — trying hierarchy root fallback');
       for (const rootName of ART_HIERARCHY_ROOTS) {
-        const raw = await client.callTool('find_gameobjects', {
-          query: rootName,
-          max_results: 1,
-          include_inactive: true,
-        });
-        let rootObj: FindResult | undefined;
-        try {
-          const data = JSON.parse(raw) as { results?: FindResult[] };
-          rootObj = data.results?.find(r => r.name === rootName);
-        } catch {
-          continue;
-        }
-        if (rootObj && rootObj.childCount > 0) {
-          console.log(`[McpScanner] Found art root "${rootName}" with ${rootObj.childCount} children — scanning descendants`);
-          // Get all objects that have this root in their path
-          // We query broadly and filter by path prefix
-          const descRaw = await client.callTool('find_gameobjects', {
-            query: '',
-            max_results: 500,
-            include_inactive: true,
-          });
-          try {
-            const descData = JSON.parse(descRaw) as { results?: FindResult[] };
-            allResults = (descData.results ?? []).filter(r =>
-              r.path.startsWith(rootObj!.path + '/') &&
-              // Exclude deep system children (keep only direct and 2nd-level children)
-              r.path.split('/').length <= rootObj!.path.split('/').length + 3
-            );
-          } catch {
-            allResults = [];
-          }
+        const rootMatches = await searchLoadedScenes(client, rootName, 5, { includeInactive: true });
+        const rootObj = rootMatches.find(r => r.name === rootName);
+        if (!rootObj) continue;
+        // unity_search_all_loaded_scenes requires a non-empty name_pattern (an empty
+        // pattern errors), so enumerate every object with a match-any regex, then
+        // scope by path prefix (direct + 2nd-level children only).
+        const descendants = await searchLoadedScenes(client, '.', 500, { includeInactive: true, regex: true });
+        const scoped = descendants.filter(r =>
+          r.path.startsWith(rootObj.path + '/') &&
+          r.path.split('/').length <= rootObj.path.split('/').length + 3
+        );
+        if (scoped.length > 0) {
+          console.log(`[McpScanner] Found art root "${rootName}" with ${scoped.length} descendants — scanning`);
+          allResults = scoped;
           break;
         }
       }
@@ -554,28 +545,35 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
       baseResults.push(r);
     }
 
-    // Step 1.5: Get full scene hierarchy ONCE (for children lookup)
-    // get_hierarchy only accepts { max_depth } — no per-object root_path param
+    // Step 1.5: Get full scene hierarchy ONCE (for children lookup).
+    // unity_scene_hierarchy accepts { maxDepth } and wraps roots in { hierarchy: [...] }.
+    // Its nodes do NOT carry a `path` field (unlike unity-mcp-pro's get_hierarchy),
+    // so we compute each node's hierarchy path while indexing — matching the C#
+    // GetHierarchyPath format (root/child/grandchild, no leading slash) used by
+    // unity_search_all_loaded_scenes result paths, so the lookup keys line up.
     const hierarchyMap = new Map<string, HierarchyNode>();
     try {
-      const hierRaw = await client.callTool('get_hierarchy', { max_depth: 3 });
-      const hierData = JSON.parse(hierRaw);
-      function indexHierarchy(node: HierarchyNode) {
-        if (node.path) hierarchyMap.set(node.path, node);
-        if (node.children) node.children.forEach(indexHierarchy);
+      const hierRaw = await client.callTool('unity_scene_hierarchy', { maxDepth: 3 });
+      // Unwrap the VrseBuilder MCP { success, data: {...} } envelope (old MCP was unwrapped).
+      const hierRoot = JSON.parse(hierRaw);
+      const hierData = hierRoot?.data ?? hierRoot;
+      function indexHierarchy(node: HierarchyNode, parentPath: string) {
+        const path = parentPath ? `${parentPath}/${node.name}` : node.name;
+        node.path = path;
+        hierarchyMap.set(path, node);
+        if (node.children) node.children.forEach(c => indexHierarchy(c, path));
       }
-      if (hierData.path) {
-        indexHierarchy(hierData);
-      } else if (Array.isArray(hierData)) {
-        (hierData as HierarchyNode[]).forEach(indexHierarchy);
-      } else if (hierData.hierarchy) {
-        // Some MCP versions wrap in { hierarchy: [...] }
-        const roots = Array.isArray(hierData.hierarchy) ? hierData.hierarchy : [hierData.hierarchy];
-        roots.forEach(indexHierarchy);
-      }
+      const roots: HierarchyNode[] = Array.isArray(hierData?.hierarchy)
+        ? hierData.hierarchy
+        : Array.isArray(hierData)
+          ? hierData
+          : (hierData?.name || hierData?.path)
+            ? [hierData]
+            : [];
+      roots.forEach(root => indexHierarchy(root, ''));
     } catch {
       // Hierarchy unavailable — children will be empty (graceful degradation)
-      console.log('[McpScanner] get_hierarchy failed — children data will be empty');
+      console.log('[McpScanner] unity_scene_hierarchy failed — children data will be empty');
     }
 
     // Step 2: For each object, get components in batches (children from hierarchy map)
@@ -585,13 +583,17 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
     for (const batch of batches) {
       const enrichments = await Promise.allSettled(
         batch.map(async (r) => {
-          // Get components — parameter is 'path', NOT 'game_object_path'
+          // Get components via unity_gameobject_components (replaces unity-mcp-pro
+          // get_components). Param is 'path'; pass include_properties:false to skip
+          // the heavy serialized-property payload — the scanner only needs type names.
           let components: string[] = [];
           try {
-            const compRaw = await client.callTool('get_components', {
+            const compRaw = await client.callTool('unity_gameobject_components', {
               path: r.path,
+              include_properties: false,
             });
-            const compData = JSON.parse(compRaw);
+            const compRoot = JSON.parse(compRaw);
+            const compData = compRoot?.data ?? compRoot;
             if (Array.isArray(compData.components)) {
               components = (compData.components as ComponentInfo[]).map(c => c.type || c.name);
             } else if (Array.isArray(compData)) {
@@ -623,7 +625,9 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
         const enhanced: ArtSceneObjectEnhanced = {
           name: r.name,
           path: r.path,
-          childCount: r.childCount ?? 0,
+          // unity_search_all_loaded_scenes doesn't return childCount; fall back to
+          // the children resolved from the hierarchy tree.
+          childCount: r.childCount ?? children.length,
           prefix: detectPrefix(r.name),
           components,
           children,
@@ -663,4 +667,130 @@ export async function scanEnhancedCatalog(forceRefresh = false, scenePath?: stri
 export function clearEnhancedCatalogCache(): void {
   cachedEnhancedCatalog = null;
   enhancedCacheTimestamp = 0;
+  cachedFullCatalog = null;
+  fullCacheTimestamp = 0;
+  fullCacheScenePath = undefined;
+}
+
+// ─── Full Catalog Scanner (prefix-agnostic — every renderer-bearing art object) ─
+//
+// The enhanced scanner above keys off VRse prefixes (GRB_/TCH_/…) and only falls
+// back to a narrow hierarchy-root sweep. For the source picker we must list EVERY
+// real art object regardless of naming, so a storyboard can bind sources without
+// the art scene being pre-tagged.
+//
+// Strategy: a single unity_scene_hierarchy call returns the whole active scene with
+// each node's component type-names inline — so we get names, paths, components and
+// children in ONE round trip (no per-object component fetches). We keep nodes that
+// carry a renderer (MeshRenderer / SkinnedMeshRenderer) — i.e. actual geometry a
+// user would source — and skip pure container/empty/system nodes.
+
+let cachedFullCatalog: EnhancedArtSceneCatalog | null = null;
+let fullCacheTimestamp = 0;
+let fullCacheScenePath: string | undefined;
+
+const RENDERER_COMPONENT_HINTS = ['MeshRenderer', 'SkinnedMeshRenderer'];
+
+/**
+ * Scan the (active or opened) scene for ALL renderer-bearing objects, independent
+ * of VRse naming prefixes. Backs the storyboard source picker.
+ *
+ * @param forceRefresh - bypass the 5-minute cache
+ * @param scenePath - if provided, opens this scene first (so its objects are active)
+ */
+export async function scanFullCatalog(forceRefresh = false, scenePath?: string): Promise<EnhancedArtSceneCatalog> {
+  if (
+    !forceRefresh &&
+    cachedFullCatalog &&
+    Date.now() - fullCacheTimestamp < ENHANCED_CACHE_TTL_MS &&
+    (!scenePath || fullCacheScenePath === scenePath)
+  ) {
+    return cachedFullCatalog;
+  }
+
+  const startTime = Date.now();
+  const client = await getSharedClient();
+
+  // Open the art scene if requested so its objects are in the ACTIVE scene
+  // (unity_scene_hierarchy reports the active scene only).
+  if (scenePath) {
+    console.log(`[McpScanner] (full) Opening scene: ${scenePath}`);
+    try {
+      await client.callTool('unity_scene_open', { path: scenePath });
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to open art scene "${scenePath}": ${msg}`);
+    }
+  }
+
+  // One hierarchy call — components are inline on every node.
+  let roots: HierarchyNode[] = [];
+  try {
+    const hierRaw = await client.callTool('unity_scene_hierarchy', { maxDepth: 20, maxNodes: 10000 });
+    const hierRoot = JSON.parse(hierRaw);
+    const hierData = hierRoot?.data ?? hierRoot;
+    roots = Array.isArray(hierData?.hierarchy)
+      ? hierData.hierarchy
+      : Array.isArray(hierData)
+        ? hierData
+        : (hierData?.name || hierData?.path)
+          ? [hierData]
+          : [];
+    if (hierData?.truncated) {
+      console.warn('[McpScanner] (full) unity_scene_hierarchy truncated — some deep objects may be missing; raise maxNodes if the picker is incomplete.');
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`unity_scene_hierarchy failed during full catalog scan: ${msg}`);
+  }
+
+  const enhancedObjects: ArtSceneObjectEnhanced[] = [];
+
+  function walk(node: HierarchyNode, parentPath: string): void {
+    const path = parentPath ? `${parentPath}/${node.name}` : node.name;
+    const components = node.components ?? [];
+    const childNodes = node.children ?? [];
+
+    if (components.some(c => RENDERER_COMPONENT_HINTS.includes(c))) {
+      const children: ArtSceneObjectChild[] = childNodes.map(c => ({
+        name: c.name,
+        path: `${path}/${c.name}`,
+        components: c.components ?? [],
+      }));
+      enhancedObjects.push({
+        name: node.name,
+        path,
+        childCount: childNodes.length,
+        prefix: detectPrefix(node.name),
+        components,
+        children,
+        hasAnimator: hasComponent(components, 'Animator'),
+        hasGameObjectQuery: hasComponent(components, 'GameObjectQuery'),
+        hasGrabbable: hasComponent(components, 'GrabbableWrapper') || hasComponent(components, 'Grabbable'),
+        hasPlacePoint: hasComponent(components, 'PlacePointWrapper') || hasComponent(components, 'PlacePoint'),
+        hasPivotLimiter: hasComponent(components, 'PivotRotateLimiter'),
+        isActive: node.active !== false,
+        derivedNames: detectDerivedNames(children),
+      });
+    }
+
+    for (const c of childNodes) walk(c, path);
+  }
+  for (const r of roots) walk(r, '');
+
+  enhancedObjects.sort((a, b) => a.name.localeCompare(b.name));
+
+  const catalog: EnhancedArtSceneCatalog = {
+    scenePath: scenePath || 'scanned-via-mcp-full',
+    scannedAt: new Date().toISOString(),
+    scanDurationMs: Date.now() - startTime,
+    objects: enhancedObjects,
+    stats: computeCatalogStats(enhancedObjects),
+  };
+
+  cachedFullCatalog = catalog;
+  fullCacheTimestamp = Date.now();
+  fullCacheScenePath = scenePath;
+  return catalog;
 }

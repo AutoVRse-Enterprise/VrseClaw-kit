@@ -29,12 +29,12 @@ Template provides `#h4 Common`, `#h4 Chapter 1`, and `#h4 Chapter 2` under each 
 
 ## IMPORTANT: Environment Notes (C:/VrseBot)
 
-- `execute_editor_script` is **broken** (Windows path-too-long error). Use `execute_menu_item` instead.
-- `add_gameobject` with `type: primitive` does **not** create mesh components. Use `execute_menu_item("GameObject/3D Object/Cube")` for real geometry.
-- `set_transform` position/rotation/scale must be **strings** `"x,y,z"` not arrays.
-- `add_component` params are `path` and `component` (NOT `gameObject`/`componentType`).
-- `get_components` param is `path` (NOT `gameObject`).
-- `move_gameobject` is unreliable for parents with spaces in name — embed reparent in a C# helper menu item instead.
+- `unity_execute_code` is **broken** (Windows path-too-long error). Use `unity_execute_menu_item` instead.
+- `unity_gameobject_create` with `type: primitive` does **not** create mesh components. Use `unity_execute_menu_item("GameObject/3D Object/Cube")` for real geometry.
+- `unity_gameobject_set_transform` position/rotation/scale must be **strings** `"x,y,z"` not arrays.
+- `unity_component_add` params are `path` and `component` (NOT `gameObject`/`componentType`).
+- `unity_gameobject_components` param is `path` (NOT `gameObject`).
+- `unity_gameobject_reparent` is unreliable for parents with spaces in name — embed reparent in a C# helper menu item instead.
 - **Pre-write** `Assets/Editor/TempVRseConverter.cs` before opening the scene to avoid mid-session domain reloads. Existing script at that path includes all converters.
 
 ---
@@ -49,11 +49,11 @@ The template provides the full hierarchy (`#h1`, `#h2`, `#h3`, `#h4` nodes), all
 
 **If spec has 3+ chapters**, add extra `#h4 Chapter N` nodes under each needed type:
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "#h4 Chapter 3", "parent": "#h3 Grabbable" } },
-  { "method": "add_component", "params": { "path": "#h3 Grabbable/#h4 Chapter 3", "component": "GameObjectQuery" } },
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "#h4 Chapter 3", "parent": "#h3 Touchable" } },
-  { "method": "add_component", "params": { "path": "#h3 Touchable/#h4 Chapter 3", "component": "GameObjectQuery" } }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "#h4 Chapter 3", "parent": "#h3 Grabbable" } },
+  { "method": "unity_component_add", "params": { "path": "#h3 Grabbable/#h4 Chapter 3", "componentType": "GameObjectQuery" } },
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "#h4 Chapter 3", "parent": "#h3 Touchable" } },
+  { "method": "unity_component_add", "params": { "path": "#h3 Touchable/#h4 Chapter 3", "componentType": "GameObjectQuery" } }
 ]}}
 ```
 Only add nodes for type categories that the spec actually uses in that chapter.
@@ -64,9 +64,9 @@ Only add nodes for type categories that the spec actually uses in that chapter.
 
 Place under the appropriate Non Interactable type (Props, VFX, Animation, etc.):
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "MyObject", "parent": "#h3 Props/#h4 Chapter N" } },
-  { "method": "add_component", "params": { "path": "#h3 Props/#h4 Chapter N/MyObject", "component": "GameObjectQuery" } }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "MyObject", "parent": "#h3 Props/#h4 Chapter N" } },
+  { "method": "unity_component_add", "params": { "path": "#h3 Props/#h4 Chapter N/MyObject", "componentType": "GameObjectQuery" } }
 ]}}
 ```
 For shared objects: use `"#h3 Props/#h4 Common"` as parent.
@@ -83,13 +83,13 @@ The converter **adds `GameObjectQuery` automatically**. Do NOT add it separately
 
 **Step 1: Create a real cube (has MeshFilter + MeshRenderer)**
 ```json
-{ "method": "execute_menu_item", "params": { "menu_path": "GameObject/3D Object/Cube" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "GameObject/3D Object/Cube" }}
 { "method": "rename_gameobject", "params": { "path": "Cube", "new_name": "MyObject" }}
 ```
 
 **Step 2: Add a one-liner menu item to `Assets/Editor/TempVRseConverter.cs`**
 
-The `SetupGrabbable` helper (already in that file) handles reparent + position + convert atomically — use it to avoid unreliable `move_gameobject` calls:
+The `SetupGrabbable` helper (already in that file) handles reparent + position + convert atomically — use it to avoid unreliable `unity_gameobject_reparent` calls:
 ```csharp
 [MenuItem("VRseTemp/Setup MyObject")]
 public static void SetupMyObject() =>
@@ -99,14 +99,14 @@ public static void SetupMyObject() =>
 
 **Step 3: Refresh + run**
 ```json
-{ "method": "refresh_asset_db" }
+{ "method": "unity_execute_menu_item("Assets/Refresh")" }
 // wait for domain reload reconnect, then:
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Setup MyObject" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Setup MyObject" }}
 ```
 
 **Step 4: Verify**
 ```json
-{ "method": "get_components", "params": { "path": "MyObject" }}
+{ "method": "unity_gameobject_components", "params": { "path": "MyObject" }}
 ```
 Expect: `MetaXRGrabbableWrapper`, `NetworkGrabbableWrapper`, `GameObjectQuery` present.
 
@@ -177,20 +177,20 @@ public static void SetupWheel()
 }
 ```
 ```json
-{ "method": "refresh_asset_db" }
+{ "method": "unity_execute_menu_item("Assets/Refresh")" }
 // wait for domain reload reconnect, then:
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/DupSetup MyObject" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/DupSetup MyObject" }}
 ```
 
 **Step 3: Verify mesh + components**
 ```json
-{ "method": "get_components", "params": { "path": "MyObject" }}
+{ "method": "unity_gameobject_components", "params": { "path": "MyObject" }}
 ```
 Expect: `MeshFilter` or `SkinnedMeshRenderer` in hierarchy (mesh preserved from art scene), plus `MetaXRGrabbableWrapper`, `NetworkGrabbableWrapper`, `GameObjectQuery`.
 
 > **Important:** Full world transform (position, rotation, scale) from the art scene object is PRESERVED. The `localPosition` parameter is ignored — the source object's world position is used instead. For grabbables, the converter wrapper also receives the correct rotation (previously only position was transferred).
 
-> **Guard check:** Run `get_components` on the source object before duplicating — if it already has `VRseInteractableMarker`, read `vrseName`/`interactableType`/`chapterHint` from it to fill the parameters automatically.
+> **Guard check:** Run `unity_gameobject_components` on the source object before duplicating — if it already has `VRseInteractableMarker`, read `vrseName`/`interactableType`/`chapterHint` from it to fill the parameters automatically.
 
 ---
 
@@ -200,9 +200,9 @@ Expect: `MeshFilter` or `SkinnedMeshRenderer` in hierarchy (mesh preserved from 
 
 **Step 1: Create and position the object**
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "TouchButton", "parent": "#h3 Touchable/#h4 Chapter N" } },
-  { "method": "add_component", "params": { "path": "#h3 Touchable/#h4 Chapter N/TouchButton", "component": "GameObjectQuery" } }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "TouchButton", "parent": "#h3 Touchable/#h4 Chapter N" } },
+  { "method": "unity_component_add", "params": { "path": "#h3 Touchable/#h4 Chapter N/TouchButton", "componentType": "GameObjectQuery" } }
 ]}}
 ```
 
@@ -210,13 +210,13 @@ Or create a real cube and convert (same as Recipe 2 but call `ConvertToMetaXRTou
 
 **Step 2: Select and convert via TempVRseConverter menu**
 ```json
-{ "method": "select_gameobject", "params": { "path": "TouchButton" }}
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Convert To Touchable" }}
+{ "method": "unity_selection_set", "params": { "path": "TouchButton" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Convert To Touchable" }}
 ```
 
 **Step 3: Add GameObjectQuery**
 ```json
-{ "method": "add_component", "params": { "path": "TouchButton", "component": "GameObjectQuery" }}
+{ "method": "unity_component_add", "params": { "path": "TouchButton", "componentType": "GameObjectQuery" }}
 ```
 
 > **Guard check:** If `IBaseItem` already exists, skip conversion.
@@ -231,29 +231,29 @@ Or create a real cube and convert (same as Recipe 2 but call `ConvertToMetaXRTou
 
 **Step 1: Create a placeholder empty at the desired position**
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "PlaceholderForPlacePoint", "parent": "#h3 Placepoint/#h4 Chapter N" } },
-  { "method": "set_transform", "params": { "path": "#h3 Placepoint/#h4 Chapter N/PlaceholderForPlacePoint", "position": "x,y,z" } }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "PlaceholderForPlacePoint", "parent": "#h3 Placepoint/#h4 Chapter N" } },
+  { "method": "unity_gameobject_set_transform", "params": { "path": "#h3 Placepoint/#h4 Chapter N/PlaceholderForPlacePoint", "position": "x,y,z" } }
 ]}}
 ```
 
 **Step 2: Select placeholder and convert**
 ```json
-{ "method": "select_gameobject", "params": { "path": "PlaceholderForPlacePoint" }}
-{ "method": "execute_menu_item", "params": { "menu_path": "VRseTemp/Convert To PlacePoint" }}
+{ "method": "unity_selection_set", "params": { "path": "PlaceholderForPlacePoint" }}
+{ "method": "unity_execute_menu_item", "params": { "menuPath": "VRseTemp/Convert To PlacePoint" }}
 ```
 This creates `NetworkPlacePoint` as a sibling with full component stack.
 
 **Step 3: Delete placeholder, rename NetworkPlacePoint, add GameObjectQuery**
 ```json
-{ "method": "delete_gameobject", "params": { "path": "PlaceholderForPlacePoint" }}
+{ "method": "unity_gameobject_delete", "params": { "path": "PlaceholderForPlacePoint" }}
 { "method": "rename_gameobject", "params": { "path": "NetworkPlacePoint", "new_name": "MyPlacePoint" }}
-{ "method": "add_component", "params": { "path": "MyPlacePoint", "component": "GameObjectQuery" }}
+{ "method": "unity_component_add", "params": { "path": "MyPlacePoint", "componentType": "GameObjectQuery" }}
 ```
 
 **Step 4: Verify**
 ```json
-{ "method": "get_components", "params": { "path": "MyPlacePoint" }}
+{ "method": "unity_gameobject_components", "params": { "path": "MyPlacePoint" }}
 ```
 Expect: `MetaXRPlacePointWrapper`, `NetworkPlacePointWrapper`, `GameObjectQuery` present.
 
@@ -269,9 +269,9 @@ Chapter containers for Spawn/Despawn are the `#h4 Chapter N` nodes under each ty
 
 **Adding a missing chapter node (e.g., Chapter 3):**
 ```json
-{ "method": "batch_execute", "params": { "commands": [
-  { "method": "add_gameobject", "params": { "type": "empty", "name": "#h4 Chapter 3", "parent": "#h3 Grabbable" } },
-  { "method": "add_component", "params": { "path": "#h3 Grabbable/#h4 Chapter 3", "component": "GameObjectQuery" } }
+{ "method": "unity_batch_execute", "params": { "commands": [
+  { "method": "unity_gameobject_create", "params": { "primitiveType": "Empty", "name": "#h4 Chapter 3", "parent": "#h3 Grabbable" } },
+  { "method": "unity_component_add", "params": { "path": "#h3 Grabbable/#h4 Chapter 3", "componentType": "GameObjectQuery" } }
 ]}}
 ```
 Repeat for each `#h3` type that has objects in Chapter 3.
@@ -281,7 +281,7 @@ Repeat for each `#h3` type that has objects in Chapter 3.
 ## Recipe 6: BuildingBlock Prefab
 
 ```json
-{ "method": "instantiate_prefab", "params": {
+{ "method": "unity_asset_instantiate_prefab", "params": {
   "prefabPath": "Assets/VRseBuilder/_Tools/Editor/BuildingBlocks/Prefabs/Forceps_Block.prefab",
   "parent": "QueryObjects"
 }}
@@ -289,8 +289,8 @@ Repeat for each `#h3` type that has objects in Chapter 3.
 
 Verify and add `GameObjectQuery` if missing:
 ```json
-{ "method": "get_components", "params": { "path": "Forceps_Block" }}
-{ "method": "add_component", "params": { "path": "Forceps_Block", "component": "GameObjectQuery" }}
+{ "method": "unity_gameobject_components", "params": { "path": "Forceps_Block" }}
+{ "method": "unity_component_add", "params": { "path": "Forceps_Block", "componentType": "GameObjectQuery" }}
 ```
 
 ---
@@ -299,9 +299,9 @@ Verify and add `GameObjectQuery` if missing:
 
 ```
 1. Write .cs file to disk (Write tool)
-2. { "method": "refresh_asset_db" }          ← triggers domain reload + disconnect, wait for reconnect
-3. { "method": "get_compilation_errors" }    ← confirm 0 errors before proceeding
-4. { "method": "attach_script", "params": { "gameObject": "MyObject", "scriptName": "MyCustomAction" }}
+2. { "method": "unity_execute_menu_item("Assets/Refresh")" }          ← triggers domain reload + disconnect, wait for reconnect
+3. { "method": "unity_get_compilation_errors" }    ← confirm 0 errors before proceeding
+4. { "method": "unity_component_add", "params": { "gameObjectPath": "MyObject", "componentType": "MyCustomAction" }}
 ```
 
 ---
@@ -309,13 +309,13 @@ Verify and add `GameObjectQuery` if missing:
 ## Post-Setup: Read ID Map
 
 ```json
-{ "method": "save_scene" }
-{ "method": "get_components", "params": { "path": "GameObjectQuery", "component": "GameObjectQuery" }}
+{ "method": "unity_scene_save" }
+{ "method": "unity_gameobject_components", "params": { "path": "GameObjectQuery", "componentType": "GameObjectQuery" }}
 ```
 
 Or per-object:
 ```json
-{ "method": "get_components", "params": { "path": "MyObject", "component": "GameObjectQuery" }}
+{ "method": "unity_gameobject_components", "params": { "path": "MyObject", "componentType": "GameObjectQuery" }}
 ```
 
 Read `_ID` from the result. Use in Story JSON as `"ID": <value>` or `"Name#$<value>"` in Data cross-references.
