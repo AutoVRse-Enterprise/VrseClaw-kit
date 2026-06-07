@@ -59,15 +59,9 @@ export default function ConsoleChooserPage() {
                 preflight, scene setup, conversion, placement, ID harvest, story JSON, validation, save.
               </p>
 
-              {/* Spec tiles */}
-              <div className="grid grid-cols-2 gap-3 mt-auto mb-6">
-                <div className="bg-white/[0.03] border border-white/5 rounded-lg p-3">
-                  <div className="font-label text-[9px] text-on-surface-variant uppercase tracking-widest mb-1">
-                    Typical duration
-                  </div>
-                  <div className="font-headline font-bold text-base text-white tabular-nums">~7 min</div>
-                </div>
-                <div className="bg-white/[0.03] border border-white/5 rounded-lg p-3">
+              {/* Spec tile */}
+              <div className="mt-auto mb-6">
+                <div className="inline-block bg-white/[0.03] border border-white/5 rounded-lg px-4 py-3">
                   <div className="font-label text-[9px] text-on-surface-variant uppercase tracking-widest mb-1">
                     Output
                   </div>
@@ -111,22 +105,7 @@ export default function ConsoleChooserPage() {
                 Skips the full build — perfect for tweaks, quick edits, and resuming work.
               </p>
 
-              <div className="grid grid-cols-2 gap-3 mt-auto mb-6">
-                <div className="bg-white/[0.03] border border-white/5 rounded-lg p-3">
-                  <div className="font-label text-[9px] text-on-surface-variant uppercase tracking-widest mb-1">
-                    Prime duration
-                  </div>
-                  <div className="font-headline font-bold text-base text-white tabular-nums">~45-60 s</div>
-                </div>
-                <div className="bg-white/[0.03] border border-white/5 rounded-lg p-3">
-                  <div className="font-label text-[9px] text-on-surface-variant uppercase tracking-widest mb-1">
-                    Per correction
-                  </div>
-                  <div className="font-headline font-bold text-base text-white tabular-nums">~5-10 s</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 text-tertiary font-label text-xs uppercase tracking-widest transition-transform duration-500 group-hover:translate-x-2">
+              <div className="mt-auto flex items-center gap-2 text-tertiary font-label text-xs uppercase tracking-widest transition-transform duration-500 group-hover:translate-x-2">
                 <span>Open project</span>
                 <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
               </div>

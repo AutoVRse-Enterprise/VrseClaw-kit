@@ -24,7 +24,7 @@ export const builds = sqliteTable('builds', {
   num_turns: integer('num_turns'),              // number of SDK turns
   parent_build_id: text('parent_build_id'),     // source build ID for continue/resume builds
   stage_timings: text('stage_timings'),         // JSON: per-stage duration data
-  kind: text('kind', { enum: ['full', 'prime', 'continuation'] }).notNull().default('full'),
+  kind: text('kind', { enum: ['full', 'prime', 'continuation', 'generate'] }).notNull().default('full'),
   project_paths: text('project_paths'),         // JSON: { artScene, devScene, storyJson } — set on prime builds
   prime_mtimes: text('prime_mtimes'),           // JSON: { [relPath]: mtimeMs } captured at end of a prime
 });

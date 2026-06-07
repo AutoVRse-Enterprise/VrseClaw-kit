@@ -10,6 +10,8 @@ console/data/
 console/.env.local
 console/tsconfig.tsbuildinfo
 console/build-log-*
+# Rendered at install from templates/console-CLAUDE.md.template — not a source file.
+console/CLAUDE.md
 
 # OS junk
 .DS_Store

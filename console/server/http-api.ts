@@ -17,7 +17,7 @@ import {
   resolveActivityImagePath,
   listRecentProjects,
 } from './db/index';
-import { scanArtCatalog, scanEnhancedCatalog } from './mcp-scanner';
+import { scanArtCatalog, scanEnhancedCatalog, scanFullCatalog } from './mcp-scanner';
 import type { ActivityItem } from '../lib/types';
 
 const HTTP_API_PORT = parseInt(process.env.INTERNAL_API_PORT ?? '3099', 10);
@@ -82,6 +82,46 @@ export function startHttpApi(): http.Server {
         return json(res, 201, { buildId });
       }
 
+      // POST /generate-storyboard — SOP → VRse storyboard generation session
+      if (method === 'POST' && url === '/generate-storyboard') {
+        const raw = await readBody(req);
+        let body: { sop?: string; name?: string; project?: string; artScene?: string; devScene?: string; storyJson?: string };
+        try {
+          body = JSON.parse(raw) as typeof body;
+        } catch {
+          return json(res, 400, { error: 'Invalid JSON body' });
+        }
+        const sop = body.sop;
+        if (!sop || typeof sop !== 'string' || sop.trim().length === 0) {
+          return json(res, 400, { error: 'sop is required' });
+        }
+        // art_scene is mandatory — without the real scene path the scan and the build
+        // both break, and the model must not guess it.
+        const artScene = (body.artScene ?? '').trim();
+        if (!artScene) {
+          return json(res, 400, { error: 'artScene is required — set the project scene paths before generating' });
+        }
+        // Sanitize the requested filename → safe storyboard slug.
+        const rawName = (body.name ?? '').trim() || 'Generated Storyboard';
+        const name = rawName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'Generated Storyboard';
+        const scene = {
+          project: body.project?.trim() || undefined,
+          artScene,
+          devScene: body.devScene?.trim() || undefined,
+          storyJson: body.storyJson?.trim() || undefined,
+        };
+        try {
+          const buildId = await buildManager.generateStoryboard(sop.trim(), name, scene);
+          return json(res, 201, { buildId, name });
+        } catch (err) {
+          // Duplicate (a generate for this name is already queued/running) → 409, not 500.
+          if (err instanceof Error && (err as Error & { code?: string }).code === 'DUPLICATE_GENERATE') {
+            return json(res, 409, { error: err.message });
+          }
+          throw err;
+        }
+      }
+
       // DELETE /builds — clear terminal builds (completed/failed/cancelled)
       if (method === 'DELETE' && url === '/builds') {
         const deleted = await clearBuilds();
@@ -122,6 +162,14 @@ export function startHttpApi(): http.Server {
           try { diff = JSON.parse(build.diff_output); } catch { /* */ }
         }
         return json(res, 200, { diff });
+      }
+
+      // POST /builds/:id/cancel — abort a queued/running build
+      const cancelMatch = url.match(/^\/builds\/([^/?]+)\/cancel$/);
+      if (method === 'POST' && cancelMatch) {
+        const id = decodeURIComponent(cancelMatch[1]);
+        buildManager.cancelBuild(id);
+        return json(res, 200, { ok: true });
       }
 
       // POST /builds/:id/retry — re-enqueue with same prompt (fresh session)
@@ -325,7 +373,11 @@ export function startHttpApi(): http.Server {
         const urlObj = new URL(url, `http://localhost:${HTTP_API_PORT}`);
         const force = urlObj.searchParams.get('force') === 'true';
         const scenePath = urlObj.searchParams.get('scenePath') || undefined;
-        const catalog = await scanEnhancedCatalog(force, scenePath);
+        // all=true → prefix-agnostic full scan (every renderer-bearing object), for the source picker.
+        const all = urlObj.searchParams.get('all') === 'true';
+        const catalog = all
+          ? await scanFullCatalog(force, scenePath)
+          : await scanEnhancedCatalog(force, scenePath);
         return json(res, 200, catalog);
       }
 

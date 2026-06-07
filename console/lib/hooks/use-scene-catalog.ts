@@ -7,8 +7,8 @@ export interface UseSceneCatalogReturn {
   catalog: EnhancedArtSceneCatalog | null;
   loading: boolean;
   error: string | null;
-  scan: (force?: boolean, scenePath?: string) => Promise<EnhancedArtSceneCatalog | null>;
-  refresh: (scenePath?: string) => Promise<EnhancedArtSceneCatalog | null>;
+  scan: (force?: boolean, scenePath?: string, includeAll?: boolean) => Promise<EnhancedArtSceneCatalog | null>;
+  refresh: (scenePath?: string, includeAll?: boolean) => Promise<EnhancedArtSceneCatalog | null>;
   loadFromJson: (data: unknown) => void;
   clear: () => void;
 }
@@ -22,12 +22,13 @@ export function useSceneCatalog(): UseSceneCatalogReturn {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const scan = useCallback(async (force = false, scenePath?: string): Promise<EnhancedArtSceneCatalog | null> => {
+  const scan = useCallback(async (force = false, scenePath?: string, includeAll = false): Promise<EnhancedArtSceneCatalog | null> => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
       if (force) params.set('force', 'true');
+      if (includeAll) params.set('all', 'true');
       if (scenePath) params.set('scenePath', scenePath);
       const qs = params.toString() ? `?${params.toString()}` : '';
 
@@ -39,9 +40,11 @@ export function useSceneCatalog(): UseSceneCatalogReturn {
       const cat = data as EnhancedArtSceneCatalog;
       if (cat.objects.length === 0) {
         throw new Error(
-          scenePath
-            ? `No art objects found in scene "${scenePath}". Ensure the scene contains objects with VRse prefixes (GRB_, TCH_, PVT_, PP_, SMP_).`
-            : 'No art objects found. Provide the art scene path so the scanner can open the correct scene in Unity.'
+          includeAll
+            ? `No renderable art objects found${scenePath ? ` in scene "${scenePath}"` : ''}. Ensure the art scene is open in Unity and contains mesh objects.`
+            : scenePath
+              ? `No art objects found in scene "${scenePath}". Ensure the scene contains objects with VRse prefixes (GRB_, TCH_, PVT_, PP_, SMP_), or use the full scan.`
+              : 'No art objects found. Provide the art scene path so the scanner can open the correct scene in Unity.'
         );
       }
       setCatalog(cat);
@@ -55,7 +58,7 @@ export function useSceneCatalog(): UseSceneCatalogReturn {
     }
   }, []);
 
-  const refresh = useCallback((scenePath?: string) => scan(true, scenePath), [scan]);
+  const refresh = useCallback((scenePath?: string, includeAll = false) => scan(true, scenePath, includeAll), [scan]);
 
   const loadFromJson = useCallback((data: unknown) => {
     try {

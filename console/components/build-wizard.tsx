@@ -2,12 +2,13 @@
 
 import { useState, useCallback, useRef, useEffect, type ChangeEvent, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { parseStoryboard, getUsedSceneSources, type StoryboardModel } from '@/lib/storyboard-parser';
+import { parseStoryboard, getUsedSceneSources, setSourceForAlias, type StoryboardModel } from '@/lib/storyboard-parser';
 import { validateStoryboard, reportBlocksBuild, type ValidationReport, type ValidationIssue } from '@/lib/mapping-validator';
 import { useSceneCatalog } from '@/lib/hooks/use-scene-catalog';
 import SceneInventory from './scene-inventory';
+import SourcePicker from './source-picker';
 import MomentFlowPreview from './moment-flow-preview';
-import type { StoryboardMeta } from '@/lib/types';
+import CoachOverlay, { type CoachStep, useCoachHint } from './coach-overlay';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -18,6 +19,27 @@ const STEPS = [
   { num: 4, label: 'Build', icon: 'bolt' },
 ] as const;
 
+// Guided "coach" tour for the New-build flow. Help-triggered via the "How it works"
+// button. Scoped to the two mode cards for now; extend by appending steps here —
+// input-field steps can add `typeDemo` to show a ghost-typed sample in the bubble.
+const NEW_BUILD_COACH_STEPS: CoachStep[] = [
+  {
+    target: null,
+    title: 'Two ways to start a build',
+    body: 'Pick the card that matches what you already have — here is when to use each one.',
+  },
+  {
+    target: '[data-coach="mode-storyboard"]',
+    title: 'Existing VRse Story',
+    body: 'Choose this when you already have a finished VRse storyboard. You upload or paste it, we validate it, then run the full build pipeline.',
+  },
+  {
+    target: '[data-coach="mode-sop"]',
+    title: 'SOP Generator',
+    body: 'Choose this when you only have an SOP or rough doc. The agent first converts it into a VRse storyboard, then you build it.',
+  },
+];
+
 const ALLOWED_EXTS = new Set(['.md', '.yaml', '.yml', '.txt']);
 
 function getExt(filename: string) {
@@ -25,10 +47,12 @@ function getExt(filename: string) {
   return dot >= 0 ? filename.slice(dot).toLowerCase() : '';
 }
 
-function formatBytes(n: number) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+// Minimal shape of a recent project (from /api/projects/recent) used for scene prefill.
+interface RecentProjectLite {
+  artScene: string;
+  devScene: string | null;
+  storyJson: string | null;
+  storyboardName: string | null;
 }
 
 // ─── Main Component ─────────────────────────────────────────────────────────
@@ -41,11 +65,30 @@ export default function BuildWizard() {
   const [rawText, setRawText] = useState('');
   const [storyboardName, setStoryboardName] = useState('');
   const [model, setModel] = useState<StoryboardModel | null>(null);
-  const [storyboards, setStoryboards] = useState<StoryboardMeta[]>([]);
-  const [sbLoading, setSbLoading] = useState(true);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropZoneRef = useRef<HTMLDivElement>(null);
+  // Step 1 input mode: an existing VRse storyboard, or a raw SOP to generate from.
+  const [mode, setMode] = useState<'storyboard' | 'sop'>('storyboard');
+  // Help-triggered coach overlay for the New-build flow (live spotlight tour).
+  const [coachOpen, setCoachOpen] = useState(false);
+  const { glow: hintGlow, markSeen: markHintSeen } = useCoachHint('new-build');
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  // Inline generation tracking (no build-page redirect — runs in the wizard).
+  const [genBuildId, setGenBuildId] = useState<string | null>(null);
+  const [genName, setGenName] = useState('');
+  const [genStatus, setGenStatus] = useState('');
+  const [genLog, setGenLog] = useState<string[]>([]);
+  const [genElapsed, setGenElapsed] = useState(0);
+  const [justGenerated, setJustGenerated] = useState(false);
+  // Scene config for generation — injected verbatim into the storyboard frontmatter
+  // so the model never invents project paths (and the scan/build use real values).
+  const [genProject, setGenProject] = useState('');
+  const [genArtScene, setGenArtScene] = useState('');
+  const [genDevScene, setGenDevScene] = useState('');
+  const [genStoryJson, setGenStoryJson] = useState('');
+  const [recentProjects, setRecentProjects] = useState<RecentProjectLite[]>([]);
 
   // Step 2: Scene Scan
   const sceneCatalog = useSceneCatalog();
@@ -60,12 +103,18 @@ export default function BuildWizard() {
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
 
-  // ── Load storyboard list ──
+  // ── Load recent projects (for one-click scene-path prefill in SOP mode) ──
   useEffect(() => {
-    fetch('/api/storyboards')
-      .then(r => r.json() as Promise<StoryboardMeta[]>)
-      .then(data => { setStoryboards(data); setSbLoading(false); })
-      .catch(() => setSbLoading(false));
+    fetch('/api/projects/recent?limit=12')
+      .then(r => r.json() as Promise<{ projects?: RecentProjectLite[] }>)
+      .then(data => setRecentProjects(data.projects ?? []))
+      .catch(() => { /* non-fatal */ });
+  }, []);
+
+  const applyRecentProject = useCallback((p: RecentProjectLite) => {
+    setGenArtScene(p.artScene ?? '');
+    setGenDevScene(p.devScene ?? '');
+    setGenStoryJson(p.storyJson ?? '');
   }, []);
 
   // Re-run validation whenever the catalog changes (e.g. after a Scan Scene)
@@ -88,17 +137,6 @@ export default function BuildWizard() {
     reader.readAsText(file, 'utf-8');
   }, []);
 
-  const loadProjectStoryboard = useCallback(async (sb: StoryboardMeta) => {
-    try {
-      const res = await fetch(`/api/storyboards/${encodeURIComponent(sb.name)}`);
-      const data = await res.json() as { content?: string };
-      if (data.content) {
-        setRawText(data.content);
-        setStoryboardName(sb.name);
-      }
-    } catch { /* ignore */ }
-  }, []);
-
   const parseAndProceed = useCallback(() => {
     if (!rawText.trim()) return;
     const m = parseStoryboard(rawText);
@@ -106,12 +144,117 @@ export default function BuildWizard() {
     setStep(2);
   }, [rawText]);
 
+  // SOP mode: hand the raw doc to a generation session that writes a VRse storyboard
+  // to Assets/Storyboards. Runs INLINE — we poll the build status here and load the
+  // produced storyboard straight into the editor when done (no build-page redirect).
+  const handleGenerate = useCallback(async () => {
+    if (!rawText.trim()) return;
+    setGenError(null);
+    setGenLog([]);
+    setGenElapsed(0);
+    setGenStatus('');
+    setGenerating(true);
+    try {
+      const res = await fetch('/api/generate-storyboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sop: rawText,
+          name: storyboardName.trim() || undefined,
+          project: genProject.trim() || undefined,
+          artScene: genArtScene.trim(),
+          devScene: genDevScene.trim() || undefined,
+          storyJson: genStoryJson.trim() || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const b = await res.json() as { error?: string };
+        throw new Error(b.error ?? `HTTP ${res.status}`);
+      }
+      const { buildId, name } = await res.json() as { buildId: string; name: string };
+      setGenName(name);
+      setGenBuildId(buildId); // kicks off the polling effect below
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : String(err));
+      setGenerating(false);
+    }
+  }, [rawText, storyboardName, genProject, genArtScene, genDevScene, genStoryJson]);
+
+  // Poll the generation session; load the storyboard inline on completion.
+  useEffect(() => {
+    if (!genBuildId) return;
+    const started = Date.now();
+    const tick = async () => {
+      setGenElapsed(Math.round((Date.now() - started) / 1000));
+      try {
+        const r = await fetch(`/api/builds/${genBuildId}`);
+        if (!r.ok) return;
+        const d = await r.json() as { status?: string; logs?: { content?: string }[] };
+        if (d.status) setGenStatus(d.status);
+        if (Array.isArray(d.logs)) {
+          setGenLog(
+            d.logs.filter(l => l.content).slice(-6).map(l => l.content!.replace(/\s+/g, ' ').slice(0, 120)),
+          );
+        }
+        if (d.status === 'completed') {
+          clearInterval(iv);
+          try {
+            const sres = await fetch(`/api/storyboards/${encodeURIComponent(genName)}`);
+            const sd = await sres.json() as { content?: string };
+            if (sd.content) {
+              setRawText(sd.content);
+              setModel(parseStoryboard(sd.content));
+              setMode('storyboard');
+              setJustGenerated(true);
+            } else {
+              setGenError('Generation completed but the storyboard file could not be read.');
+            }
+          } catch {
+            setGenError('Generation completed but the storyboard file could not be read.');
+          }
+          setGenerating(false);
+          setGenBuildId(null);
+        } else if (d.status === 'failed' || d.status === 'cancelled') {
+          clearInterval(iv);
+          setGenError(`Generation ${d.status}. Open the build log for details.`);
+          setGenerating(false);
+          setGenBuildId(null);
+        }
+      } catch { /* transient — keep polling */ }
+    };
+    const iv = setInterval(tick, 2500);
+    void tick();
+    return () => clearInterval(iv);
+  }, [genBuildId, genName]);
+
+  const handleCancelGenerate = useCallback(async () => {
+    const id = genBuildId;
+    setGenBuildId(null); // stops the polling effect
+    setGenerating(false);
+    setGenStatus('cancelled');
+    if (id) {
+      try { await fetch(`/api/builds/${id}/cancel`, { method: 'POST' }); } catch { /* best effort */ }
+    }
+  }, [genBuildId]);
+
   // ── Step 2 Handlers ──
 
   const scanScene = useCallback(async () => {
     const pathToScan = model?.artScene?.trim() || undefined;
-    await sceneCatalog.scan(false, pathToScan);
+    // Full (prefix-agnostic) scan so the source picker can list every art mesh,
+    // not just VRse-prefixed ones.
+    await sceneCatalog.scan(false, pathToScan, true);
   }, [sceneCatalog, model]);
+
+  // Bind a source object chosen in the picker: rewrite the storyboard text in place
+  // (single source of truth) and re-parse so validation re-runs.
+  const bindSource = useCallback((chapterIndex: number, alias: string, sceneName: string) => {
+    setRawText(prev => {
+      const next = setSourceForAlias(prev, chapterIndex, alias, sceneName);
+      setModel(parseStoryboard(next));
+      return next;
+    });
+  }, []);
 
   const proceedToValidate = useCallback(() => {
     if (model) setReport(validateStoryboard(model, sceneCatalog.catalog ?? null));
@@ -199,59 +342,112 @@ export default function BuildWizard() {
         ))}
       </div>
 
+      <CoachOverlay steps={NEW_BUILD_COACH_STEPS} open={coachOpen} onClose={() => setCoachOpen(false)} />
+
       {/* ═══ STEP 1: Storyboard Upload ═══ */}
       {step === 1 && (
         <div className="space-y-6">
-          <div>
-            <h2 className="text-xl font-bold font-headline text-white mb-1">Upload Storyboard</h2>
-            <p className="text-sm text-on-surface-variant">
-              Paste, upload, or select a storyboard. It will be validated and previewed before build.
-            </p>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold font-headline text-white mb-1">
+                {mode === 'sop' ? 'Generate from SOP' : 'Upload Storyboard'}
+              </h2>
+              <p className="text-sm text-on-surface-variant">
+                {mode === 'sop'
+                  ? 'Paste or upload an SOP / rough doc. It will be converted into a VRse storyboard you can source and build.'
+                  : 'Paste, upload, or select a storyboard. It will be validated and previewed before build.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => { markHintSeen(); setCoachOpen(true); }}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-surface-container-low text-slate-300 hover:text-primary hover:border-primary/40 transition-colors text-xs font-label ${hintGlow ? 'coach-hint-glow' : ''}`}
+              title="Show a quick guided tour of this screen"
+            >
+              <span className="material-symbols-outlined text-[16px]">help</span>
+              How it works
+            </button>
           </div>
 
-          {/* Project storyboard list + drop zone */}
+          {/* Mode selector: two entry blocks — build from an existing VRse storyboard,
+              or generate one from an SOP. Replaces the old segmented toggle. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {!sbLoading && storyboards.map(sb => (
-              <button
-                key={sb.name}
-                type="button"
-                onClick={() => loadProjectStoryboard(sb)}
-                className={`text-left p-4 rounded-xl border transition-all cursor-pointer group ${
-                  storyboardName === sb.name
-                    ? 'bg-primary/10 border-primary/40'
-                    : 'bg-surface-container-low border-white/5 hover:border-primary/30'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary-dim shrink-0">
-                    <span className="material-symbols-outlined text-[20px]">description</span>
+            {([
+              {
+                key: 'storyboard' as const,
+                icon: 'menu_book',
+                title: 'Existing VRse Story',
+                desc: 'Upload or paste a finished VRse storyboard and run it through the build pipeline.',
+                primary: true,
+              },
+              {
+                key: 'sop' as const,
+                icon: 'auto_awesome',
+                title: 'SOP Generator',
+                desc: 'Turn a raw SOP or rough doc into a VRse storyboard, then build it.',
+                primary: false,
+              },
+            ]).map(({ key, icon, title, desc, primary }) => {
+              const active = mode === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-coach={`mode-${key}`}
+                  onClick={() => { setMode(key); setGenError(null); setJustGenerated(false); }}
+                  className={`group text-left rounded-xl border p-4 transition-all ${
+                    active
+                      ? primary
+                        ? 'border-primary/50 bg-primary/[0.07]'
+                        : 'border-tertiary/50 bg-tertiary/[0.07]'
+                      : 'border-white/5 bg-surface-container-low hover:border-white/15'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border ${
+                      primary
+                        ? 'bg-primary/15 border-primary/30 text-primary'
+                        : 'bg-tertiary/15 border-tertiary/30 text-tertiary'
+                    }`}>
+                      <span className="material-symbols-outlined text-[20px]" style={{ fontVariationSettings: active ? "'FILL' 1" : undefined }}>{icon}</span>
+                    </div>
+                    <p className={`font-headline font-bold text-sm ${active ? 'text-white' : 'text-slate-200'}`}>{title}</p>
+                    {active && (
+                      <span className={`material-symbols-outlined text-[18px] ml-auto ${primary ? 'text-primary' : 'text-tertiary'}`}>check_circle</span>
+                    )}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-sm font-medium truncate ${storyboardName === sb.name ? 'text-primary' : 'text-white group-hover:text-primary'}`}>
-                      {sb.filename}
-                    </p>
-                    <p className="text-[10px] font-label text-slate-500 mt-0.5">{formatBytes(sb.sizeBytes)}</p>
-                  </div>
-                  {storyboardName === sb.name && <span className="material-symbols-outlined text-primary text-[18px]">check_circle</span>}
-                </div>
-              </button>
-            ))}
+                  <p className="text-[11px] text-on-surface-variant font-label leading-relaxed mt-2">{desc}</p>
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Drop zone */}
-            <input ref={fileInputRef} type="file" accept=".md,.yaml,.yml,.txt" className="hidden"
-              onChange={(e: ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (f) loadFile(f); e.target.value = ''; }} />
-            <div
-              ref={dropZoneRef}
-              onDragOver={(e: DragEvent) => { e.preventDefault(); setIsDragOver(true); }}
-              onDragLeave={(e: DragEvent) => { e.preventDefault(); if (!dropZoneRef.current?.contains(e.relatedTarget as Node)) setIsDragOver(false); }}
-              onDrop={(e: DragEvent) => { e.preventDefault(); setIsDragOver(false); const f = e.dataTransfer.files?.[0]; if (f) loadFile(f); }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 border-dashed cursor-pointer transition-all min-h-[88px] ${
-                isDragOver ? 'border-primary bg-primary/10' : 'border-white/10 bg-surface-container-low/50 hover:border-primary/30'}`}
-            >
-              <span className={`material-symbols-outlined text-[20px] ${isDragOver ? 'text-primary' : 'text-slate-600'}`}>upload_file</span>
-              <p className="text-[10px] font-label text-slate-500 uppercase">{isDragOver ? 'Drop to attach' : 'Drop .md or .yaml'}</p>
+          {justGenerated && mode === 'storyboard' && (
+            <div className="p-3 rounded-lg bg-emerald-900/20 border border-emerald-700/40 text-emerald-300 text-sm flex items-start gap-2">
+              <span className="material-symbols-outlined text-[18px] mt-0.5">check_circle</span>
+              <span>
+                Storyboard generated and loaded below{storyboardName ? ` (${storyboardName})` : ''}. Review it, then
+                <strong> Parse &amp; Continue</strong> → Scan → Bind Sources. Sources were intentionally left unset — you bind them from the catalog.
+              </span>
             </div>
+          )}
+
+          {/* Drop zone — drag a file or click to browse */}
+          <input ref={fileInputRef} type="file" accept=".md,.yaml,.yml,.txt" className="hidden"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (f) loadFile(f); e.target.value = ''; }} />
+          <div
+            ref={dropZoneRef}
+            onDragOver={(e: DragEvent) => { e.preventDefault(); setIsDragOver(true); }}
+            onDragLeave={(e: DragEvent) => { e.preventDefault(); if (!dropZoneRef.current?.contains(e.relatedTarget as Node)) setIsDragOver(false); }}
+            onDrop={(e: DragEvent) => { e.preventDefault(); setIsDragOver(false); const f = e.dataTransfer.files?.[0]; if (f) loadFile(f); }}
+            onClick={() => fileInputRef.current?.click()}
+            className={`flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed cursor-pointer transition-all min-h-[96px] ${
+              isDragOver ? 'border-primary bg-primary/10' : 'border-white/10 bg-surface-container-low/50 hover:border-primary/30'}`}
+          >
+            <span className={`material-symbols-outlined text-[24px] ${isDragOver ? 'text-primary' : 'text-slate-600'}`}>upload_file</span>
+            <p className="text-[11px] font-label text-slate-500 uppercase tracking-wider">
+              {isDragOver ? 'Drop to attach' : mode === 'sop' ? 'Drop SOP file — .md, .txt, .yaml' : 'Drop storyboard — .md or .yaml'}
+            </p>
           </div>
 
           {/* Raw text area */}
@@ -266,13 +462,115 @@ export default function BuildWizard() {
             <p className="text-[10px] font-label text-slate-500">{rawText.length.toLocaleString()} characters loaded</p>
           )}
 
-          <button
-            onClick={parseAndProceed}
-            disabled={!rawText.trim()}
-            className="px-6 py-3 bg-gradient-to-r from-violet-700 to-primary text-white text-sm font-bold font-label rounded-lg hover:shadow-[0_0_20px_rgba(204,151,255,0.3)] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Parse & Continue
-          </button>
+          {mode === 'sop' ? (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="font-label text-[10px] uppercase tracking-widest text-slate-500 block">
+                  Module name (output file)
+                </label>
+                <input
+                  value={storyboardName}
+                  onChange={e => setStoryboardName(e.target.value)}
+                  disabled={generating}
+                  placeholder="e.g. CCM Mould Change"
+                  className="w-full max-w-sm bg-surface-container border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-200 outline-none focus:border-primary/60 placeholder:text-slate-600 disabled:opacity-50"
+                />
+              </div>
+
+              {/* Scene configuration — injected verbatim into the generated frontmatter */}
+              {!generating && (
+                <div className="space-y-2">
+                  <label className="font-label text-[10px] uppercase tracking-widest text-slate-500 block">
+                    Scene configuration <span className="text-slate-600 normal-case tracking-normal">(real project paths — the model won&apos;t guess these)</span>
+                  </label>
+                  {recentProjects.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="text-[10px] text-slate-600 font-label self-center">Prefill from:</span>
+                      {recentProjects.slice(0, 6).map((p, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => applyRecentProject(p)}
+                          title={p.artScene}
+                          className="px-2.5 py-1 rounded-md bg-surface-container-low border border-white/10 text-[11px] text-slate-300 hover:border-primary/40 hover:text-primary transition-colors font-label truncate max-w-[200px]"
+                        >
+                          {p.storyboardName || (p.artScene.split(/[\\/]/).pop() ?? p.artScene).replace(/\.unity$/i, '')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <SceneField label="Project" value={genProject} onChange={setGenProject} placeholder="Philips TwinTrace Pilot" />
+                    <SceneField label="Art scene *" value={genArtScene} onChange={setGenArtScene} placeholder="Assets/.../Art.unity" mono />
+                    <SceneField label="Dev scene" value={genDevScene} onChange={setGenDevScene} placeholder="Assets/.../Dev.unity" mono />
+                    <SceneField label="Story JSON" value={genStoryJson} onChange={setGenStoryJson} placeholder="Assets/.../TrainingStory.json" mono />
+                  </div>
+                  <p className="text-[10px] text-slate-500 font-label">
+                    Written verbatim into the storyboard frontmatter. Paths are relative to the Unity project root.
+                    <strong className="text-slate-400"> Art scene is required</strong> (drives the source scan); dev scene + Story JSON are needed for the build.
+                  </p>
+                </div>
+              )}
+              {genError && (
+                <div className="p-3 rounded-lg bg-red-900/20 border border-red-800/50 text-red-300 text-sm">{genError}</div>
+              )}
+              {generating ? (
+                <div className="glass-card rounded-xl p-4 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <svg className="animate-spin h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                    </svg>
+                    <span className="text-sm font-bold text-white">Generating storyboard…</span>
+                    <span className="ml-auto text-[11px] font-mono text-slate-500">{genElapsed}s · {genStatus || 'starting'}</span>
+                    <button
+                      onClick={handleCancelGenerate}
+                      className="text-[11px] font-label text-slate-400 hover:text-red-400 border border-white/10 hover:border-red-500/40 rounded-md px-2 py-1 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant font-label">
+                    The model is writing the full VRse storyboard from your SOP — usually a few minutes for a
+                    multi-chapter SOP. It stays right here and loads into the editor automatically when done.
+                  </p>
+                  {genLog.length > 0 && (
+                    <div className="bg-surface-container-low rounded-lg p-2 font-mono text-[10px] text-slate-400 space-y-0.5 max-h-28 overflow-y-auto custom-scrollbar">
+                      {genLog.map((l, i) => (<div key={i} className="truncate">{l}</div>))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={handleGenerate}
+                    disabled={!rawText.trim() || !genArtScene.trim()}
+                    className="px-6 py-3 bg-gradient-to-r from-violet-700 to-primary text-white text-sm font-bold font-label rounded-lg hover:shadow-[0_0_20px_rgba(204,151,255,0.3)] transition-all disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                  >
+                    Generate Storyboard
+                    <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+                  </button>
+                  {rawText.trim() && !genArtScene.trim() && (
+                    <span className="text-[11px] text-amber-400 font-label">Set the Art scene path to generate.</span>
+                  )}
+                </div>
+              )}
+              {!generating && (
+                <p className="text-[11px] text-slate-500 font-label">
+                  Converts the SOP into a VRse storyboard right here — when it finishes, the storyboard loads
+                  into the editor below for review, then Parse &amp; Continue.
+                </p>
+              )}
+            </div>
+          ) : (
+            <button
+              onClick={parseAndProceed}
+              disabled={!rawText.trim()}
+              className="px-6 py-3 bg-gradient-to-r from-violet-700 to-primary text-white text-sm font-bold font-label rounded-lg hover:shadow-[0_0_20px_rgba(204,151,255,0.3)] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Parse & Continue
+            </button>
+          )}
         </div>
       )}
 
@@ -333,11 +631,16 @@ export default function BuildWizard() {
               catalog={sceneCatalog.catalog}
               loading={sceneCatalog.loading}
               error={sceneCatalog.error}
-              onScan={sceneCatalog.scan}
+              onScan={(force?: boolean) => sceneCatalog.scan(force, model.artScene?.trim() || undefined, true)}
               onLoadJson={sceneCatalog.loadFromJson}
               usedSources={usedSources}
               compact
             />
+          )}
+
+          {/* Source picker — bind each declared object to a real scanned art object */}
+          {sceneCatalog.catalog && (
+            <SourcePicker model={model} catalog={sceneCatalog.catalog} onBind={bindSource} />
           )}
 
           <div className="flex gap-3">
@@ -532,6 +835,31 @@ export default function BuildWizard() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── Scene Field ─────────────────────────────────────────────────────────────
+
+function SceneField({
+  label, value, onChange, placeholder, mono = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="block font-label text-[10px] uppercase tracking-widest text-slate-500">{label}</label>
+      <input
+        type="text"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={`w-full bg-surface-container border border-white/10 rounded-lg px-3 py-2 text-xs ${mono ? 'font-mono' : ''} text-slate-200 outline-none focus:border-primary/50 placeholder:text-slate-600`}
+      />
     </div>
   );
 }

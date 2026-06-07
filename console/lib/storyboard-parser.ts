@@ -213,6 +213,12 @@ export function parseStoryboard(text: string): StoryboardModel {
         currentMoment = null;
         continue;
       }
+      // Grouping comment INSIDE an Objects/Spawn section (e.g. "## Hand tools") — ignore it,
+      // stay in the section. Without this, such lines reset the section and silently drop
+      // every object/spawn line that follows.
+      if ((currentSection === 'objects' || currentSection === 'spawn_points') && !looksLikeChapter(heading)) {
+        continue;
+      }
       // Not a reserved section → treat as a chapter heading (normalization case).
       currentChapter = makeChapter(heading, model.chapters.length);
       model.chapters.push(currentChapter);
@@ -226,6 +232,11 @@ export function parseStoryboard(text: string): StoryboardModel {
     const singleHashMatch = line.match(/^#\s+(?!#)(.+)/);
     if (singleHashMatch) {
       const heading = singleHashMatch[1].trim();
+      // Grouping comment INSIDE an Objects/Spawn section (e.g. "# Hand tools") — ignore it
+      // rather than misreading it as a chapter (which would drop the objects under it).
+      if ((currentSection === 'objects' || currentSection === 'spawn_points') && !looksLikeChapter(heading)) {
+        continue;
+      }
       if (!model.module && !looksLikeChapter(heading)) {
         model.module = heading;
       } else {
@@ -397,9 +408,10 @@ function makeChapter(headingText: string, fallbackIndex: number): ParsedChapter 
 function parseObjectDeclLine(rawLine: string, chapterIndex: number, chapterName: string): AliasDecl | null {
   const line = rawLine.trim();
   // `- Alias (type) [source: X] [allows: Y] [position: x,y,z] [at: description]`
-  const m = line.match(/^[-*]\s+([A-Za-z_][\w-]*)\s*\(\s*(grabbable|touchable|simple|pivot|placepoint|forceps)\s*\)(.*)$/i);
+  // Alias may contain spaces (e.g. "Allen key 3mm") — capture everything up to the `(type)`.
+  const m = line.match(/^[-*]\s+(.+?)\s*\(\s*(grabbable|touchable|simple|pivot|placepoint|forceps)\s*\)(.*)$/i);
   if (!m) return null;
-  const alias = m[1];
+  const alias = m[1].trim();
   const declaredType = m[2].toLowerCase() as DeclaredType;
   const trailing = m[3];
 
@@ -431,12 +443,31 @@ function parseObjectDeclLine(rawLine: string, chapterIndex: number, chapterName:
 
 function parseSpawnPointLine(rawLine: string, chapterIndex: number, chapterName: string): AliasDecl | null {
   const line = rawLine.trim();
-  // `- SpawnPointName: Description`
-  const m = line.match(/^[-*]\s+([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
+
+  // Form A (generated): `- Name (spawn point) [near: X] [at: ...]` — name may contain spaces.
+  const typed = line.match(/^[-*]\s+(.+?)\s*\(\s*spawn\s*point\s*\)(.*)$/i);
+  if (typed) {
+    const alias = typed[1].trim();
+    const trailing = typed[2];
+    const nearMatch = trailing.match(/\[near:\s*([^\]]+?)\s*\]/i);
+    const atMatch = trailing.match(/\[at:\s*([^\]]+?)\s*\]/i);
+    return {
+      alias,
+      sceneSource: alias,
+      declaredType: 'spawnpoint',
+      at: atMatch ? atMatch[1].trim() : (nearMatch ? `near ${nearMatch[1].trim()}` : undefined),
+      chapterIndex,
+      chapterName,
+      rawLine,
+    };
+  }
+
+  // Form B (legacy): `- SpawnPointName: Description` — name may contain spaces.
+  const m = line.match(/^[-*]\s+(.+?)\s*:\s*(.*)$/);
   if (!m) return null;
   return {
-    alias: m[1],
-    sceneSource: m[1],
+    alias: m[1].trim(),
+    sceneSource: m[1].trim(),
     declaredType: 'spawnpoint',
     at: m[2]?.trim() || undefined,
     chapterIndex,
@@ -476,18 +507,21 @@ function isReferenceLine(line: string): boolean {
 }
 
 function extractAliasTokens(line: string, validAliases: Map<string, AliasDecl>): string[] {
-  // Tokenize on non-word characters and match against the valid alias set.
-  // Deduplicate per line (an alias mentioned twice counts once).
-  const tokens = line.match(/[A-Za-z_][\w]*/g) || [];
-  const seen = new Set<string>();
+  // Single-word aliases (PascalCase, the canonical form) → exact word-token match.
+  // Multi-word aliases (e.g. "Allen key 3mm") → case-insensitive phrase substring match.
+  const tokenSet = new Set(line.match(/[A-Za-z_][\w]*/g) || []);
+  const lower = line.toLowerCase();
   const found: string[] = [];
-  for (const tok of tokens) {
-    if (validAliases.has(tok) && !seen.has(tok)) {
-      seen.add(tok);
-      found.push(tok);
-    }
+  for (const alias of validAliases.keys()) {
+    const matched = /\s/.test(alias)
+      ? lower.includes(alias.toLowerCase())
+      : tokenSet.has(alias);
+    if (matched) found.push(alias);
   }
-  return found;
+  // Drop an alias that is wholly contained in another matched alias on this line
+  // (e.g. "Front cover" when "Front cover screw top left" also matched) to avoid
+  // counting the shorter name as a separate reference.
+  return found.filter(a => !found.some(b => b !== a && b.toLowerCase().includes(a.toLowerCase())));
 }
 
 // ─── Convenience selectors (used by validator and preview) ──────────────────
@@ -516,4 +550,110 @@ export function getUsedSceneSources(model: StoryboardModel): Set<string> {
     if (decl.sceneSource) out.add(decl.sceneSource);
   }
   return out;
+}
+
+// ─── Source upsert (used by the catalog source picker) ───────────────────────
+
+/**
+ * Upsert `[source: sceneName]` onto the `## Objects` declaration line for `alias`
+ * in the chapter at `chapterIndex`, returning the new storyboard text. If an empty
+ * `sceneName` is passed, any existing `[source: …]` on that line is removed (lets
+ * the picker "unbind" a source). Returns the text unchanged if the declaration
+ * can't be located.
+ *
+ * The storyboard text stays the single source of truth — the build re-parses it —
+ * so binding sources via the picker just rewrites these lines in place. Chapter
+ * tracking mirrors parseStoryboard()'s Phase-2 heading walk exactly so the
+ * computed chapterIndex aligns with AliasDecl.chapterIndex.
+ */
+export function setSourceForAlias(
+  text: string,
+  chapterIndex: number,
+  alias: string,
+  sceneName: string,
+): string {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+
+  // Skip the frontmatter block so its `---` / keys aren't mistaken for headings.
+  const fmMatch = normalized.match(/^---\s*\n([\s\S]*?)\n---/);
+  const bodyStart = fmMatch ? fmMatch[0].split('\n').length : 0;
+  let moduleSet = !!(fmMatch && /^\s*module\s*:/m.test(fmMatch[1]));
+
+  let curChapterIndex = -1;
+  let chapterCount = 0;
+  let inObjects = false;
+
+  for (let i = bodyStart; i < lines.length; i++) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (!line) continue;
+
+    if (/^###\s+/.test(line)) { inObjects = false; continue; }
+
+    const doubleHash = line.match(/^##\s+(?!#)(.+)/);
+    if (doubleHash) {
+      const heading = doubleHash[1].trim();
+      if (isReservedSection(heading)) {
+        inObjects = heading.toLowerCase().startsWith('object');
+      } else if (inObjects && !looksLikeChapter(heading)) {
+        // grouping comment inside Objects — ignore (mirrors parseStoryboard)
+      } else {
+        curChapterIndex = makeChapter(heading, chapterCount).index;
+        chapterCount++;
+        inObjects = false;
+      }
+      continue;
+    }
+
+    const singleHash = line.match(/^#\s+(?!#)(.+)/);
+    if (singleHash) {
+      const heading = singleHash[1].trim();
+      if (inObjects && !looksLikeChapter(heading)) {
+        // grouping comment inside Objects (e.g. "# Hand tools") — ignore, stay in section
+        continue;
+      }
+      if (!moduleSet && !looksLikeChapter(heading)) {
+        moduleSet = true; // first bare heading is the module name, not a chapter
+      } else {
+        curChapterIndex = makeChapter(heading, chapterCount).index;
+        chapterCount++;
+      }
+      inObjects = false;
+      continue;
+    }
+
+    if (inObjects && curChapterIndex === chapterIndex) {
+      const decl = parseObjectDeclLine(raw, curChapterIndex, '');
+      if (decl && decl.alias === alias) {
+        lines[i] = upsertSourceModifier(raw, sceneName);
+        return lines.join('\n');
+      }
+    }
+  }
+
+  return normalized; // declaration not found → unchanged
+}
+
+/** Insert/replace/remove the `[source: …]` modifier on a single object-decl line, preserving indentation and other modifiers. */
+function upsertSourceModifier(rawLine: string, sceneName: string): string {
+  const trimmedEnd = (s: string) => s.replace(/\s+$/, '');
+
+  // Empty sceneName → remove an existing [source: …] (and tidy double spaces).
+  if (!sceneName) {
+    return trimmedEnd(rawLine.replace(/\s*\[source:\s*[^\]]*\]/i, '')).replace(/[ \t]{2,}/g, ' ');
+  }
+
+  const src = `[source: ${sceneName}]`;
+  if (/\[source:\s*[^\]]*\]/i.test(rawLine)) {
+    return rawLine.replace(/\[source:\s*[^\]]*\]/i, src);
+  }
+
+  // Insert right after the `(type)` group, before any other modifiers.
+  // Name may contain spaces, so capture up to the first `(...)` group non-greedily.
+  const m = rawLine.match(/^(\s*[-*]\s+.+?\s*\([^)]*\))(.*)$/);
+  if (m) {
+    return trimmedEnd(`${m[1]} ${src}${m[2]}`);
+  }
+  return `${trimmedEnd(rawLine)} ${src}`;
 }

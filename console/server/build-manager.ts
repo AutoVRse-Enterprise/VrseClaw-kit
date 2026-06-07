@@ -67,8 +67,8 @@ export interface BuildState {
   parentBuildId?: string;      // source build ID for continue/resume
   // Stage timing instrumentation
   stageTimings: Record<string, { start: number; end?: number }>;
-  // Open Project / prime support
-  kind: 'full' | 'prime' | 'continuation';
+  // Open Project / prime / SOP-generation support
+  kind: 'full' | 'prime' | 'continuation' | 'generate';
   projectPaths?: ProjectPaths;
   primeMtimes?: Record<string, number>;
 }
@@ -178,6 +178,69 @@ function buildPrimePrompt(paths: ProjectPaths): string {
   );
 
   return lines.join('\n');
+}
+
+/**
+ * Build the prompt for a SOP→storyboard GENERATION session. This is NOT a build:
+ * the agent runs the parse-sop-to-storyboard skill to turn an SOP/rough storyboard
+ * into a VRse-format storyboard `.md`, writes it to Assets/Storyboards/<name>.md, and
+ * stops — it must NOT open Unity, scan, or modify any scene. Source binding is done
+ * later by the console's catalog picker, so the agent leaves objects WITHOUT
+ * `[source: …]` (logical name + (type) only).
+ */
+interface GenerateScenePaths {
+  project?: string;
+  artScene: string;
+  devScene?: string;
+  storyJson?: string;
+}
+
+/** Build the exact YAML frontmatter the generated storyboard must start with, from
+ *  user-supplied scene paths — so the model NEVER invents/guesses project config. */
+function buildGenerateFrontmatter(name: string, scene: GenerateScenePaths): string {
+  const lines = [
+    '---',
+    `module: "${name}"`,
+    `project: "${scene.project?.trim() || name}"`,
+    'formatVersion: 2.0',
+    `art_scene: "${scene.artScene}"`,
+  ];
+  if (scene.devScene)  lines.push(`dev_scene: "${scene.devScene}"`);
+  if (scene.storyJson) lines.push(`story_json: "${scene.storyJson}"`);
+  lines.push(
+    'story_json_mode: new',
+    'defaults:',
+    '  firstWarningTimer: 30',
+    '  lastWarningTimer: 20',
+    '---',
+  );
+  return lines.join('\n');
+}
+
+function buildGeneratePrompt(sopText: string, name: string, scene: GenerateScenePaths): string {
+  const outPath = `Assets/Storyboards/${name}.md`;
+  const frontmatter = buildGenerateFrontmatter(name, scene);
+  return [
+    `<sop_file path="${name}">`,
+    sopText,
+    `</sop_file>`,
+    ``,
+    `This is a STORYBOARD GENERATION task, not a build. Use the parse-sop-to-storyboard skill`,
+    `to convert the SOP above into a VRse-compatible storyboard, then STOP.`,
+    ``,
+    `Rules:`,
+    `1. Write the finished storyboard to ${outPath} in ONE Write call (then Edit only if needed). This file is the deliverable.`,
+    `2. The file MUST begin with EXACTLY this frontmatter — copy it verbatim, do NOT change, add, or invent any scene path or field (these are the user's real project paths):`,
+    ``,
+    frontmatter,
+    ``,
+    `3. Declare each object as \`- Alias (type)\` and DO NOT add \`[source: …]\` — source binding`,
+    `   is done afterward in the console via the catalog picker. Placepoints keep [allows:]/[on:],`,
+    `   spawn points keep [near:]. Do NOT require GRB_/TCH_/PP_/SP_ art prefixes.`,
+    `4. Do NOT open Unity, do NOT scan the scene, do NOT create/move objects, do NOT run a build.`,
+    `5. Work efficiently: lean on the skill's rules; don't re-read large reference files unless necessary.`,
+    `6. STOP as soon as ${outPath} is written — do NOT print the full storyboard back (the console reads it from disk) and do NOT emit a separate parse log unless trivially cheap. A short one-line confirmation is enough.`,
+  ].join('\n');
 }
 
 /**
@@ -312,6 +375,72 @@ class BuildManager extends EventEmitter {
       created_at: now,
       kind: 'prime',
       project_paths: JSON.stringify(paths),
+    });
+
+    void this.processQueue();
+    this.broadcastQueuePositions();
+    this.broadcastGlobal({ type: 'build_created', buildId: id });
+
+    return id;
+  }
+
+  // ── SOP → Storyboard generation ───────────────────────────────────────────
+
+  /**
+   * Enqueue a storyboard-generation session: a read-only-to-Unity Claude session
+   * that runs parse-sop-to-storyboard on the supplied SOP text and writes a VRse
+   * storyboard to Assets/Storyboards/<name>.md. No 9-stage pipeline, no scene
+   * mutation. The produced .md then appears in the wizard's storyboard list.
+   * Returns the new build ID.
+   */
+  async generateStoryboard(sopText: string, name: string, scene: GenerateScenePaths): Promise<string> {
+    // Guard against stacking: refuse if a generation for the same name is already
+    // queued or running (prevents accidental double-clicks from piling up serial
+    // sessions that overwrite each other's output).
+    const pending = [this.active, ...this.queue].some(
+      b => b != null && b.kind === 'generate' && b.storyboardName === name
+        && (b.status === 'queued' || b.status === 'running'),
+    );
+    if (pending) {
+      const err = new Error(`A storyboard generation for "${name}" is already queued or running — wait for it to finish or cancel it first.`) as Error & { code?: string };
+      err.code = 'DUPLICATE_GENERATE';
+      throw err;
+    }
+
+    const id = uuidv4();
+    const now = Date.now();
+    const prompt = buildGeneratePrompt(sopText, name, scene);
+
+    const build: BuildState = {
+      id,
+      status: 'queued',
+      prompt,
+      storyboardName: name,
+      stages: {} as StageMap, // no pipeline — build page renders a single row
+      eventBuffer: [],
+      artifactPaths: new Set(),
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      numTurns: 0,
+      activityBuffer: [],
+      pendingToolCalls: new Map(),
+      lastScreenshotTime: 0,
+      isContinuation: false,
+      stageTimings: {},
+      kind: 'generate',
+    };
+
+    this.queue.push(build);
+
+    await insertBuild({
+      id,
+      status: 'queued',
+      prompt,
+      storyboard_name: name,
+      stages: JSON.stringify(build.stages),
+      created_at: now,
+      kind: 'generate',
     });
 
     void this.processQueue();
@@ -577,7 +706,7 @@ class BuildManager extends EventEmitter {
       // Dev-scene module objects are cleared by the `clear_module_objects` batch task at the
       // start of `batch_tasks.json` (handled by VRseBatchSetup, not the orchestrator).
       const cwd = process.env.VRSEBOT_CWD?.trim();
-      if (cwd && !build.isContinuation && build.kind !== 'prime') {
+      if (cwd && !build.isContinuation && build.kind !== 'prime' && build.kind !== 'generate') {
         const scenePathsForCleanup = extractScenePaths(build.prompt);
         const isColdStart = scenePathsForCleanup?.storyJsonMode !== 'append';
 
@@ -704,7 +833,7 @@ class BuildManager extends EventEmitter {
       // ── Pre-build: truncate TempVRseConverter.cs generated section ────────
       // For fresh builds only — removes stale prior-module menu items so the
       // agent doesn't waste time reading/appending to a 2000-line file.
-      if (cwd && !build.isContinuation && build.kind !== 'prime') {
+      if (cwd && !build.isContinuation && build.kind !== 'prime' && build.kind !== 'generate') {
         try {
           const converterPath = nodePath.join(cwd, 'Assets/Editor/TempVRseConverter.cs');
           if (fs.existsSync(converterPath)) {
@@ -1026,6 +1155,7 @@ class BuildManager extends EventEmitter {
 
       const storyJsonReached =
         build.kind === 'prime' ||
+        build.kind === 'generate' ||
         inPrimeThread ||
         inheritedStoryJson ||
         storyJsonInArtifacts ||

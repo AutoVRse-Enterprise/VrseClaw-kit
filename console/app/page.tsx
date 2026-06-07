@@ -87,12 +87,6 @@ export default function LandingPage() {
       <footer className="fixed bottom-0 w-full px-8 py-8 z-50 flex items-center justify-between pointer-events-none">
         <div className="pointer-events-auto flex items-center gap-8">
           <span className="font-label text-[9px] text-slate-500 uppercase tracking-[0.3em]">© 2025 VRseClaw</span>
-          <div className="h-[1px] w-12 bg-slate-800" />
-          <a href="#" className="font-label text-[9px] text-slate-500 hover:text-primary transition-colors uppercase tracking-[0.3em]">Privacy</a>
-          <a href="#" className="font-label text-[9px] text-slate-500 hover:text-primary transition-colors uppercase tracking-[0.3em]">Terms</a>
-        </div>
-        <div className="pointer-events-auto">
-          <span className="font-label text-[9px] text-slate-500 uppercase tracking-widest">Powered by Claude Code</span>
         </div>
       </footer>
 

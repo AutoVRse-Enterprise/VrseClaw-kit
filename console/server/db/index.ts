@@ -227,7 +227,7 @@ export interface RecentProject {
   devScene: string | null;
   storyJson: string | null;
   lastBuildId: string;
-  lastKind: 'full' | 'prime' | 'continuation';
+  lastKind: 'full' | 'prime' | 'continuation' | 'generate';
   lastUpdated: number;
   lastStatus: string;
   storyboardName: string | null;
@@ -299,7 +299,7 @@ export async function listRecentProjects(limit = 20): Promise<RecentProject[]> {
       devScene,
       storyJson,
       lastBuildId: raw.id,
-      lastKind: raw.kind as 'full' | 'prime' | 'continuation',
+      lastKind: raw.kind as 'full' | 'prime' | 'continuation' | 'generate',
       lastUpdated: raw.created_at,
       lastStatus: raw.status,
       storyboardName: raw.storyboard_name,

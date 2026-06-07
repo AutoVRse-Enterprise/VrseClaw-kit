@@ -8,6 +8,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const params = new URLSearchParams();
     if (req.nextUrl.searchParams.get('force') === 'true') params.set('force', 'true');
+    if (req.nextUrl.searchParams.get('all') === 'true') params.set('all', 'true');
     const scenePath = req.nextUrl.searchParams.get('scenePath');
     if (scenePath) params.set('scenePath', scenePath);
     const qs = params.toString() ? `?${params.toString()}` : '';

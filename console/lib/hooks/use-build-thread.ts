@@ -36,7 +36,7 @@ interface ThreadBuild {
   duration: number | null;
   created_at: number;
   completed_at: number | null;
-  kind: 'full' | 'prime' | 'continuation';
+  kind: 'full' | 'prime' | 'continuation' | 'generate';
 }
 
 interface ThreadResponse {

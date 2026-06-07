@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import CoachOverlay, { type CoachStep, useCoachHint } from '@/components/coach-overlay';
 
 interface RecentProject {
   artScene: string;
   devScene: string | null;
   storyJson: string | null;
   lastBuildId: string;
-  lastKind: 'full' | 'prime' | 'continuation';
+  lastKind: 'full' | 'prime' | 'continuation' | 'generate';
   lastUpdated: number;
   lastStatus: string;
   storyboardName: string | null;
@@ -31,6 +32,38 @@ function timeAgo(ts: number): string {
   return `${d}d ago`;
 }
 
+// Help-triggered coach tour for filling out the manual-entry fields.
+const OPEN_COACH_STEPS: CoachStep[] = [
+  {
+    target: null,
+    title: 'Open an existing project',
+    body: 'Two ways in: pick a Recent project to reopen it instantly, or fill in the scene paths below. Here is what each field needs.',
+  },
+  {
+    target: '[data-coach="open-art"]',
+    title: 'Art scene (required)',
+    body: 'The Unity scene that holds your source art objects — this drives the scan. Paste its project-relative path.',
+    typeDemo: { text: 'Assets/StudioProjects/MyModule/Art.unity' },
+  },
+  {
+    target: '[data-coach="open-dev"]',
+    title: 'Dev scene',
+    body: 'The scene where the module is assembled. Optional to load, but needed when you want the agent to edit it.',
+    typeDemo: { text: 'Assets/StudioProjects/MyModule/Dev.unity' },
+  },
+  {
+    target: '[data-coach="open-story"]',
+    title: 'Story JSON',
+    body: 'The compiled training story. Optional, but it lets the agent read and edit moments directly.',
+    typeDemo: { text: 'Assets/StudioProjects/MyModule/TrainingStory.json' },
+  },
+  {
+    target: '[data-coach="open-submit"]',
+    title: 'Load the project',
+    body: 'Hit Open Project — the agent primes with the current state, then you iterate with free-form corrections.',
+  },
+];
+
 export default function OpenProjectPage() {
   const router = useRouter();
   const [projects, setProjects] = useState<RecentProject[]>([]);
@@ -42,6 +75,8 @@ export default function OpenProjectPage() {
   const [storyJson, setStoryJson] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const { glow: hintGlow, markSeen: markHintSeen } = useCoachHint('open-project');
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +133,20 @@ export default function OpenProjectPage() {
       <div className="fixed bottom-0 left-64 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-0" />
 
       <div className="relative z-10 max-w-5xl mx-auto">
+        <div className="flex justify-end mb-2">
+          <button
+            type="button"
+            onClick={() => { markHintSeen(); setCoachOpen(true); }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.02] text-slate-300 hover:text-primary hover:border-primary/40 transition-colors text-xs font-label ${hintGlow ? 'coach-hint-glow' : ''}`}
+            title="Show a quick guided tour of this screen"
+          >
+            <span className="material-symbols-outlined text-[16px]">help</span>
+            How it works
+          </button>
+        </div>
+
+        <CoachOverlay steps={OPEN_COACH_STEPS} open={coachOpen} onClose={() => setCoachOpen(false)} />
+
         <header className="mb-10 text-center">
           <p className="font-label text-xs text-primary tracking-[0.3em] uppercase mb-3">
             System / Project / Open
@@ -106,7 +155,7 @@ export default function OpenProjectPage() {
             Open Existing Project
           </h1>
           <p className="text-on-surface-variant max-w-xl mx-auto text-sm leading-relaxed">
-            Load a project&apos;s current state into a fresh Claude session, then iterate via corrections —
+            Load a project&apos;s current state into a fresh agent session, then iterate via corrections —
             no full rebuild needed.
           </p>
         </header>
@@ -173,7 +222,7 @@ export default function OpenProjectPage() {
           </h2>
 
           <form onSubmit={submitManual} className="p-5 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
-            <div>
+            <div data-coach="open-art">
               <label className="block font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1.5">
                 Art scene <span className="text-error">*</span>
               </label>
@@ -186,7 +235,7 @@ export default function OpenProjectPage() {
                 required
               />
             </div>
-            <div>
+            <div data-coach="open-dev">
               <label className="block font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1.5">
                 Dev scene
               </label>
@@ -198,7 +247,7 @@ export default function OpenProjectPage() {
                 className="w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-on-surface placeholder:text-on-surface-variant/30 focus:outline-none focus:border-primary/50"
               />
             </div>
-            <div>
+            <div data-coach="open-story">
               <label className="block font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1.5">
                 Story JSON
               </label>
@@ -219,6 +268,7 @@ export default function OpenProjectPage() {
 
             <button
               type="submit"
+              data-coach="open-submit"
               disabled={!artScene.trim() || submitting}
               className="w-full bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary rounded-lg px-4 py-2.5 transition-all disabled:opacity-30 disabled:cursor-not-allowed font-label text-xs uppercase tracking-wider"
             >
@@ -227,7 +277,7 @@ export default function OpenProjectPage() {
 
             <p className="text-[10px] text-slate-500 font-label">
               Paths are relative to the VRseBot project root (VRSEBOT_CWD).
-              The prime takes ~45-60 sec; afterwards you can iterate via corrections.
+              Afterwards you can iterate via corrections.
             </p>
           </form>
         </section>

@@ -6,6 +6,8 @@ import PipelineProgress from '@/components/pipeline-progress';
 import LiveLog from '@/components/live-log';
 import ArtifactsPanel from '@/components/artifacts-panel';
 import VisualActivityFeed from '@/components/visual-activity-feed';
+import { ResizeHandle, usePersistentSize } from '@/components/resizable';
+import CoachOverlay, { type CoachStep, useCoachHint } from '@/components/coach-overlay';
 import { useBuildThread } from '@/lib/hooks/use-build-thread';
 import type { BuildDetail } from '@/lib/types';
 
@@ -58,6 +60,36 @@ const STATUS_COLOR: Record<string, string> = {
   disconnected:'text-amber-400',
 };
 
+// Help-triggered coach tour for the right column — centered on the correction flow.
+const BUILD_COACH_STEPS: CoachStep[] = [
+  {
+    target: null,
+    title: 'Refine a build — no rebuild',
+    body: 'Once a build finishes, you iterate right here in this column. Here is what each part does.',
+  },
+  {
+    target: '[data-coach="telemetrics"]',
+    title: 'Telemetrics',
+    body: 'Live token usage (in / out), cache-hit rate, turn count, and elapsed time for the run.',
+  },
+  {
+    target: '[data-coach="correction-input"]',
+    title: 'Correction / Follow-up',
+    body: 'After the build completes, type a free-form correction or follow-up. The agent resumes the same session and applies just that change — fast and incremental.',
+    typeDemo: { text: 'Shorten the VO on Moment 3 and highlight the red valve' },
+  },
+  {
+    target: '[data-coach="correction-send"]',
+    title: 'Send it',
+    body: 'Click send — or press Enter (Shift+Enter for a new line). Each correction is an incremental edit, not a full rebuild.',
+  },
+  {
+    target: '[data-coach="build-actions"]',
+    title: 'Resume, retry, or move on',
+    body: 'Resume an interrupted build, retry it from scratch, or jump back to the dashboard or a new build.',
+  },
+];
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function BuildDetailPage() {
@@ -86,6 +118,14 @@ export default function BuildDetailPage() {
   const [correction, setCorrection] = useState('');
   const [sending, setSending] = useState(false);
   const router = useRouter();
+
+  // Resizable panel sizes (persisted across sessions; double-click a handle to reset).
+  // Defaults mirror the previous fixed values: w-72=288, w-80=320, h-52=208.
+  const [leftWidth,  nudgeLeft,  setLeftWidth]  = usePersistentSize('vrse.build.leftW',  288, 200, 460);
+  const [rightWidth, nudgeRight, setRightWidth] = usePersistentSize('vrse.build.rightW', 320, 260, 560);
+  const [logHeight,  nudgeLog,   setLogHeight]  = usePersistentSize('vrse.build.logH',   208,  96, 560);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const { glow: hintGlow, markSeen: markHintSeen } = useCoachHint('build-correction');
 
   const retry = useCallback(async () => {
     setRetrying(true);
@@ -145,16 +185,20 @@ export default function BuildDetailPage() {
   const totalTokens     = inputTokens + outputTokens;
   const duration        = latestBuild?.duration ?? buildDetail?.duration ?? null;
 
-  // Prime builds have no 9-stage pipeline — show a different header label.
+  // Prime + generate builds have no 9-stage pipeline — show a different header label.
   const isPrime = latestBuild?.kind === 'prime';
+  const isGenerate = latestBuild?.kind === 'generate';
+  const isNonPipeline = isPrime || isGenerate;
 
   // Active stage label for header
   const activeStageKey = Object.entries(stages).find(([, v]) => v === 'active')?.[0];
   const stageNum = activeStageKey
     ? ['preflight','parse-spec','scene-setup','conversion','placement','id-harvest','story-json','validation','save'].indexOf(activeStageKey) + 1
     : null;
-  const activeStageLabel = isPrime
-    ? (isRunning ? 'Priming…' : isTerminal ? 'Project ready' : null)
+  const activeStageLabel = isNonPipeline
+    ? (isGenerate
+        ? (isRunning ? 'Generating…' : isTerminal ? 'Storyboard ready' : null)
+        : (isRunning ? 'Priming…' : isTerminal ? 'Project ready' : null))
     : (stageNum ? `Stage ${stageNum}/9` : null);
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -241,9 +285,12 @@ export default function BuildDetailPage() {
       <div className="flex-1 flex overflow-hidden">
 
         {/* ── Left sidebar: pipeline ── */}
-        <aside className="w-72 flex-shrink-0 border-r border-white/5 overflow-y-auto custom-scrollbar bg-[#0e0e0f]">
+        <aside style={{ width: leftWidth }} className="flex-shrink-0 overflow-y-auto custom-scrollbar bg-[#0e0e0f]">
           <PipelineProgress stages={stages} kind={latestBuild?.kind} status={status} />
         </aside>
+
+        {/* Drag to resize the pipeline column */}
+        <ResizeHandle axis="x" onDelta={nudgeLeft} onReset={() => setLeftWidth(288)} />
 
         {/* ── Center: activity feed + collapsible log ── */}
         <main className="flex-1 flex flex-col overflow-hidden p-6 gap-4 min-w-0">
@@ -265,6 +312,11 @@ export default function BuildDetailPage() {
             <VisualActivityFeed items={activityItems} status={status} />
           </div>
 
+          {/* Drag to resize the log vs. the activity feed */}
+          {logExpanded && (
+            <ResizeHandle axis="y" className="-my-1.5" onDelta={(d) => nudgeLog(-d)} onReset={() => setLogHeight(208)} />
+          )}
+
           {/* Collapsible Internal Neural Stream */}
           <div className="flex-shrink-0">
             <button
@@ -283,7 +335,7 @@ export default function BuildDetailPage() {
               </span>
             </button>
             {logExpanded && (
-              <div className="h-52 border-x border-b border-white/5 rounded-b-xl overflow-hidden">
+              <div style={{ height: logHeight }} className="border-x border-b border-white/5 rounded-b-xl overflow-hidden">
                 <LiveLog events={events} status={status} />
               </div>
             )}
@@ -291,11 +343,16 @@ export default function BuildDetailPage() {
 
         </main>
 
+        <CoachOverlay steps={BUILD_COACH_STEPS} open={coachOpen} onClose={() => setCoachOpen(false)} />
+
+        {/* Drag to resize the telemetrics column */}
+        <ResizeHandle axis="x" onDelta={(d) => nudgeRight(-d)} onReset={() => setRightWidth(320)} />
+
         {/* ── Right sidebar: telemetrics + artifacts + actions ── */}
-        <aside className="w-80 flex-shrink-0 border-l border-white/5 overflow-y-auto custom-scrollbar bg-[#0e0e0f] p-6 flex flex-col gap-6">
+        <aside style={{ width: rightWidth }} className="flex-shrink-0 overflow-y-auto custom-scrollbar bg-[#0e0e0f] p-6 flex flex-col gap-6">
 
           {/* Telemetrics */}
-          <section>
+          <section data-coach="telemetrics">
             <h2 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-4">
               Telemetrics
             </h2>
@@ -331,11 +388,23 @@ export default function BuildDetailPage() {
 
           {/* Correction input */}
           <section className="pt-4 border-t border-white/5">
-            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant/50 mb-2">
-              Correction / Follow-up
-            </p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant/50">
+                Correction / Follow-up
+              </p>
+              <button
+                type="button"
+                onClick={() => { markHintSeen(); setCoachOpen(true); }}
+                title="How this works"
+                aria-label="How corrections work"
+                className={`rounded-md text-on-surface-variant/50 hover:text-primary transition-colors ${hintGlow ? 'coach-hint-glow' : ''}`}
+              >
+                <span className="material-symbols-outlined text-[16px]">help</span>
+              </button>
+            </div>
             <div className="flex gap-2">
               <textarea
+                data-coach="correction-input"
                 value={correction}
                 onChange={(e) => setCorrection(e.target.value)}
                 onKeyDown={(e) => {
@@ -351,6 +420,7 @@ export default function BuildDetailPage() {
               />
               <button
                 onClick={() => void sendCorrection()}
+                data-coach="correction-send"
                 disabled={!isTerminal || !correction.trim() || sending}
                 className="self-end bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary rounded-xl px-3 py-2 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
                 title="Send correction (Enter)"
@@ -369,7 +439,7 @@ export default function BuildDetailPage() {
           </section>
 
           {/* Actions */}
-          <section className="mt-auto space-y-3 pt-4 border-t border-white/5">
+          <section data-coach="build-actions" className="mt-auto space-y-3 pt-4 border-t border-white/5">
 
             {/* Resume — primary gradient */}
             {isTerminal && status !== 'completed' && canResume && (

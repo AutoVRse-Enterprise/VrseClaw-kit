@@ -94,3 +94,13 @@ body {
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
+
+/* Coach hint — gentle amber "look here" glow on help cues until the first press.
+   After the first press the glow class is removed and the cue is subtle. */
+@keyframes coachHintGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+  50%      { box-shadow: 0 0 12px 1px rgba(250, 204, 21, 0.45); }
+}
+.coach-hint-glow {
+  animation: coachHintGlow 2s ease-in-out infinite;
+}

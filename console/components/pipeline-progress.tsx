@@ -22,14 +22,15 @@ const STAGE_META: StageMeta[] = [
 
 interface PipelineProgressProps {
   stages: Record<string, StageState | string>;
-  /** Build kind from the latest build in the thread. Primes render a single "Loading project" row. */
-  kind?: 'full' | 'prime' | 'continuation';
-  /** Used by prime mode to pick the visual state of the single row. */
+  /** Build kind from the latest build in the thread. Prime/generate render a single row (no 9 stages). */
+  kind?: 'full' | 'prime' | 'continuation' | 'generate';
+  /** Used by prime/generate mode to pick the visual state of the single row. */
   status?: string;
 }
 
 export default function PipelineProgress({ stages, kind, status }: PipelineProgressProps) {
-  if (kind === 'prime') {
+  if (kind === 'prime' || kind === 'generate') {
+    const isGenerate = kind === 'generate';
     const isRunning = status === 'running' || status === 'queued' || status === 'connecting';
     const isDone    = status === 'completed';
     const isError   = status === 'failed' || status === 'cancelled';
@@ -37,7 +38,7 @@ export default function PipelineProgress({ stages, kind, status }: PipelineProgr
     return (
       <div className="flex flex-col h-full p-6 pt-6">
         <h2 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-6">
-          Project Load
+          {isGenerate ? 'Storyboard Generation' : 'Project Load'}
         </h2>
         <div className="flex items-center gap-4 py-3">
           {isDone ? (
@@ -59,15 +60,20 @@ export default function PipelineProgress({ stages, kind, status }: PipelineProgr
             </div>
           )}
           <div className="flex flex-col">
-            <span className="font-label text-xs text-on-surface font-bold">Loading project</span>
+            <span className="font-label text-xs text-on-surface font-bold">
+              {isGenerate ? 'Generating storyboard' : 'Loading project'}
+            </span>
             <span className="text-[9px] text-primary uppercase font-bold tracking-tighter font-label">
-              {isDone ? 'Ready for corrections' : isError ? 'Failed' : isRunning ? 'Reading state…' : 'Waiting'}
+              {isGenerate
+                ? (isDone ? 'Storyboard ready' : isError ? 'Failed' : isRunning ? 'Parsing SOP…' : 'Waiting')
+                : (isDone ? 'Ready for corrections' : isError ? 'Failed' : isRunning ? 'Reading state…' : 'Waiting')}
             </span>
           </div>
         </div>
         <p className="text-[10px] text-on-surface-variant font-label mt-4 leading-relaxed">
-          Reads story JSON, ID map, and current scene state into the agent&apos;s session.
-          No build artifacts are modified. Type a correction once loading completes.
+          {isGenerate
+            ? 'Converts the SOP into a VRse storyboard written to Assets/Storyboards. No scene changes. When done, return to the wizard to pick it, scan, and bind sources.'
+            : 'Reads story JSON, ID map, and current scene state into the agent’s session. No build artifacts are modified. Type a correction once loading completes.'}
         </p>
       </div>
     );

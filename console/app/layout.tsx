@@ -49,10 +49,6 @@ export default function RootLayout({
 
           {/* Right: status + MCP + new build + avatar */}
           <div className="flex items-center gap-4">
-            <span className="font-label text-xs tracking-widest text-slate-500 uppercase hidden sm:inline-block">
-              Queue: —
-            </span>
-
             {/* MCP connection status */}
             <McpStatusBadge />
 
@@ -62,11 +58,6 @@ export default function RootLayout({
             >
               + New Build
             </a>
-
-            {/* Avatar placeholder */}
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary to-tertiary border border-white/10 flex items-center justify-center text-[10px] font-bold text-on-primary font-headline">
-              VR
-            </div>
           </div>
 
           {/* Bottom separator glow */}
@@ -83,7 +74,7 @@ export default function RootLayout({
 
         {/* ── Footer ── */}
         <footer className="ml-64 border-t border-white/5 py-6 text-center text-[10px] text-slate-600 font-label tracking-widest uppercase">
-          VRseClaw — Powered by Claude Code
+          VRseClaw
         </footer>
 
       </body>
